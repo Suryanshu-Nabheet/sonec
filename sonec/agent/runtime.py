@@ -81,8 +81,10 @@ class AgentRuntime:
 
     async def run(self, goal: str) -> AgentRunResult:
         run_id = new_id("run_")
+        event_offset = len(self.events.history)
         goal = goal.strip()
         logger: TrajectoryLogger | None = None
+        logger_handler: Callable[[AgentEvent], None] | None = None
         if self.log_dir is not None:
             logger = TrajectoryLogger(
                 self.log_dir / f"{run_id}.jsonl",
@@ -91,7 +93,14 @@ class AgentRuntime:
                 model_id=self.model_id,
                 tool_schema_hash=self.tool_hash,
             )
-            self.events.subscribe(logger.log_event)
+            logger_handler = logger.log_event
+            self.events.subscribe(logger_handler)
+
+        def close_logger(result: AgentRunResult) -> None:
+            if logger is not None:
+                logger.close(result)
+                if logger_handler is not None:
+                    self.events.unsubscribe(logger_handler)
 
         self._emit(
             AgentEventKind.STARTED,
@@ -144,7 +153,7 @@ class AgentRuntime:
                         success=False,
                         final_message=final_message,
                         messages=messages,
-                        events=list(self.events.history),
+                        events=list(self.events.history[event_offset:]),
                         iterations=iterations,
                         harness_version=HARNESS_VERSION,
                         tool_schema_hash=self.tool_hash,
@@ -154,8 +163,7 @@ class AgentRuntime:
                         completed=False,
                     )
                     self._emit(AgentEventKind.FAILED, final_message, error=type(exc).__name__)
-                    if logger:
-                        logger.close(result)
+                    close_logger(result)
                     return result
                 latency = time.perf_counter() - t0
                 for k, v in response.usage.items():
@@ -216,7 +224,7 @@ class AgentRuntime:
                     success=False,
                     final_message=final_message,
                     messages=messages,
-                    events=list(self.events.history),
+                    events=list(self.events.history[event_offset:]),
                     iterations=iterations,
                     harness_version=HARNESS_VERSION,
                     tool_schema_hash=self.tool_hash,
@@ -225,8 +233,7 @@ class AgentRuntime:
                     evidence_success=None,
                 )
                 self._emit(AgentEventKind.FAILED, final_message)
-                if logger:
-                    logger.close(result)
+                close_logger(result)
                 return result
         except Exception as exc:  # noqa: BLE001 — last-resort harness guard
             final_message = f"Runtime error: {exc}"
@@ -236,7 +243,7 @@ class AgentRuntime:
                 success=False,
                 final_message=final_message,
                 messages=messages,
-                events=list(self.events.history),
+                events=list(self.events.history[event_offset:]),
                 iterations=iterations,
                 harness_version=HARNESS_VERSION,
                 tool_schema_hash=self.tool_hash,
@@ -246,8 +253,7 @@ class AgentRuntime:
                 completed=False,
             )
             self._emit(AgentEventKind.FAILED, final_message, error=type(exc).__name__)
-            if logger:
-                logger.close(result)
+            close_logger(result)
             return result
 
         # Model finished speaking — NOT environment success. Graders decide.
@@ -257,7 +263,7 @@ class AgentRuntime:
             success=False,
             final_message=final_message,
             messages=messages,
-            events=list(self.events.history),
+            events=list(self.events.history[event_offset:]),
             iterations=iterations,
             harness_version=HARNESS_VERSION,
             tool_schema_hash=self.tool_hash,
@@ -267,6 +273,5 @@ class AgentRuntime:
             completed=True,
         )
         self._emit(AgentEventKind.COMPLETED, final_message, completed=True)
-        if logger:
-            logger.close(result)
+        close_logger(result)
         return result

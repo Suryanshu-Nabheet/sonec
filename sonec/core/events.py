@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import suppress
 from typing import Protocol
 
 from sonec.core.types import AgentEvent
@@ -25,6 +26,11 @@ class EventBus:
 
     def subscribe(self, handler: EventHandler) -> None:
         self._handlers.append(handler)
+
+    def unsubscribe(self, handler: EventHandler) -> None:
+        """Remove one subscription without disturbing other observers."""
+        with suppress(ValueError):
+            self._handlers.remove(handler)
 
     def emit(self, event: AgentEvent) -> None:
         self.history.append(event)

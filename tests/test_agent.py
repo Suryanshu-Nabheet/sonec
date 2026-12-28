@@ -5,10 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from sonec.agent.runtime import AgentRuntime
 from sonec.app import build_agent
 from sonec.core.config import load_settings
+from sonec.core.events import EventBus
 from sonec.core.types import Message, Role, ToolCall
 from sonec.llm.provider import MockProvider
+from sonec.tools.registry import ToolRegistry
 
 
 @pytest.mark.asyncio
@@ -39,3 +42,34 @@ async def test_agent_tool_loop(tmp_path: Path) -> None:
     assert result.iterations == 2
     assert result.harness_version
     assert result.tool_schema_hash
+
+
+@pytest.mark.asyncio
+async def test_runtime_reuse_scopes_events_and_closes_each_run_log(tmp_path: Path) -> None:
+    events = EventBus()
+    provider = MockProvider(
+        [
+            Message(role=Role.ASSISTANT, content="first complete"),
+            Message(role=Role.ASSISTANT, content="second complete"),
+        ]
+    )
+    runtime = AgentRuntime(
+        provider,
+        ToolRegistry(),
+        events=events,
+        log_dir=tmp_path / "trajectories",
+    )
+
+    first = await runtime.run("first task")
+    second = await runtime.run("second task")
+
+    first_started = next(event for event in first.events if event.kind.value == "started")
+    second_started = next(event for event in second.events if event.kind.value == "started")
+    assert first_started.payload["run_id"] != second_started.payload["run_id"]
+    assert all(
+        event.payload.get("run_id") != first_started.payload["run_id"]
+        for event in second.events
+    )
+    logs = sorted((tmp_path / "trajectories").glob("*.jsonl"))
+    assert len(logs) == 2
+    assert all('"type": "run_end"' in path.read_text(encoding="utf-8") for path in logs)
