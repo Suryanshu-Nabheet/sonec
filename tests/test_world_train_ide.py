@@ -32,6 +32,10 @@ def test_corpora_yaml(tmp_path: Path) -> None:
     path = write_default_yaml(tmp_path / "corpora.yaml")
     assert path.exists()
     assert any(r["id"] == "vscode-extension-samples" for r in DEFAULT_CORPORA)
+    expanded = {repo["id"]: repo for repo in DEFAULT_CORPORA}
+    for repo_id in ("fastapi", "pydantic", "ruff"):
+        assert len(expanded[repo_id]["ref"]) == 40
+        assert expanded[repo_id]["license_spdx"] == "MIT"
 
 
 def test_corpora_sync_pins_commit_and_checks_license(tmp_path: Path) -> None:

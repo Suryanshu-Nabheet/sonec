@@ -64,8 +64,10 @@ python3 -m venv .venv
 ```
 
 `HISTORY_DEPTH` and `SFT_ITERS` can be set before running the script. It
-verifies both license checks, fetches bounded history from the pinned commits,
-builds the 90/10 SFT corpus, and runs MLX SFT without starting RL. By default,
+syncs and verifies five pinned sources (VS Code extension samples, OpenAI Codex,
+FastAPI, Pydantic, and Ruff), fetches bounded history, builds the 90/10 SFT
+corpus, and runs MLX SFT without starting RL. Their pinned top-level licenses
+were checked as MIT except OpenAI Codex (Apache-2.0). By default,
 it then runs the 200-task matched MLX base-versus-adapter CapabilityBench and
 writes `docs/results/COMPARE_REPORT.md`; by default it repeats each task three
 times per arm, so expect that evaluation to take a long time. Set
@@ -73,6 +75,20 @@ times per arm, so expect that evaluation to take a long time. Set
 SFT during iteration. This is a patch-edit specialization run; benchmark
 results determine whether it improved Sonec. It does not guarantee a top
 competition score.
+
+At `HISTORY_DEPTH=500`, the current pinned source run yielded 1,386 patch
+examples (1,238 train / 148 validation):
+
+| Source | License | Pinned commit | Examples |
+| --- | --- | --- | ---: |
+| VS Code extension samples | MIT | `ea85cf9019d7d777b666445e6988a712096e0cd9` | 257 |
+| OpenAI Codex | Apache-2.0 | `8eb11e410dab255ba2cb9ab4545b73e4805a3e1` | 371 |
+| FastAPI | MIT | `daed8bb9bb6b89cfff877aa7014fe82d6352add1` | 138 |
+| Pydantic | MIT | `9b7d695f1a77d838387f71b3051546bc5a7b918e` | 286 |
+| Ruff | MIT | `a9021780829f902e04e3ab0f1991c66e1f09c220` | 334 |
+
+These are patch-only examples mined from commit diffs, not graded agent
+trajectories. The run report keeps that distinction and the corpus provenance.
 
 Each task can set `seed_snapshot` to a path relative to `--snapshot-root`:
 

@@ -25,13 +25,19 @@ if ! "$PYTHON_BIN" -c 'import mlx_lm' >/dev/null 2>&1; then
 fi
 
 echo "=== Sync pinned, license-checked repositories ==="
-"$SONEC_BIN" corpora --sync --only vscode-extension-samples,openai-codex
+"$SONEC_BIN" corpora --sync --only vscode-extension-samples,openai-codex,fastapi,pydantic,ruff
 "$PYTHON_BIN" - <<'PY'
 import json
 from pathlib import Path
 
 rows = json.loads(Path("corpora/sync_status.json").read_text(encoding="utf-8"))
-expected = {"vscode-extension-samples", "openai-codex"}
+expected = {
+    "vscode-extension-samples",
+    "openai-codex",
+    "fastapi",
+    "pydantic",
+    "ruff",
+}
 seen = set()
 for row in rows:
     if row.get("id") not in expected:
@@ -48,21 +54,27 @@ if seen != expected:
 PY
 
 echo "=== Fetch bounded history from pinned commits ==="
-git -C corpora/vscode-extension-samples fetch --depth "$HISTORY_DEPTH" origin \
-  ea85cf9019d7d777b666445e6988a712096e0cd9
-git -C corpora/openai-codex fetch --depth "$HISTORY_DEPTH" origin \
-  8eb11e410dab255ba2cb9ab4545b73e4805a3e1a
+CORPORA=(vscode-extension-samples openai-codex fastapi pydantic ruff)
+REFS=(ea85cf9019d7d777b666445e6988a712096e0cd9 8eb11e410dab255ba2cb9ab4545b73e4805a3e1a \
+  daed8bb9bb6b89cfff877aa7014fe82d6352add1 9b7d695f1a77d838387f71b3051546bc5a7b918e \
+  a9021780829f902e04e3ab0f1991c66e1f09c220)
+LICENSES=(MIT Apache-2.0 MIT MIT MIT)
+for index in "${!CORPORA[@]}"; do
+  repo="${CORPORA[$index]}"
+  git -C "corpora/$repo" fetch --depth "$HISTORY_DEPTH" origin "${REFS[$index]}"
+done
 
 echo "=== Mine source patch SFT and combine ==="
-"$SONEC_BIN" mine-history \
-  --repo corpora/vscode-extension-samples --license-spdx MIT \
-  --limit "$HISTORY_DEPTH" --out artifacts/train/vscode_patch_sft
-"$SONEC_BIN" mine-history \
-  --repo corpora/openai-codex --license-spdx Apache-2.0 \
-  --limit "$HISTORY_DEPTH" --out artifacts/train/openai_codex_patch_sft
-"$SONEC_BIN" combine-patch-sft \
-  --input artifacts/train/vscode_patch_sft \
-  --input artifacts/train/openai_codex_patch_sft \
+COMBINE_ARGS=()
+for index in "${!CORPORA[@]}"; do
+  repo="${CORPORA[$index]}"
+  corpus_dir="artifacts/train/${repo}_patch_sft"
+  "$SONEC_BIN" mine-history \
+    --repo "corpora/$repo" --license-spdx "${LICENSES[$index]}" \
+    --limit "$HISTORY_DEPTH" --out "$corpus_dir"
+  COMBINE_ARGS+=(--input "$corpus_dir")
+done
+"$SONEC_BIN" combine-patch-sft "${COMBINE_ARGS[@]}" \
   --out artifacts/train/open_source_patch_sft
 
 echo "=== Train patch SFT only ==="
