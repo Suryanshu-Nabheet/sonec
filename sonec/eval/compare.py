@@ -6,6 +6,7 @@ Same harness, same suite, different inference endpoints.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import shutil
 import time
@@ -16,7 +17,7 @@ from typing import Any
 from sonec.app import build_runtime
 from sonec.core.config import load_settings
 from sonec.eval.harness import BenchmarkReport, EvalHarness
-from sonec.harness.versioning import CORE_TOOL_NAMES
+from sonec.harness.versioning import CORE_TOOL_NAMES, HARNESS_VERSION
 
 # Align live A/B with the frozen CORE tool surface used for training rollouts.
 # (Previously a write-first subset understated Cap200 readonly / search skill.)
@@ -207,8 +208,23 @@ def write_compare_report(
     reports: dict[str, BenchmarkReport],
 ) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
+    suite_path = Path(summary.suite)
+    suite_hash = (
+        hashlib.sha256(suite_path.read_bytes()).hexdigest() if suite_path.is_file() else None
+    )
+    task_count = max((report.unique_task_count for report in reports.values()), default=0)
+    repetitions = max((report.repetitions for report in reports.values()), default=1)
     payload = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "protocol": {
+            "version": 1,
+            "harness_version": HARNESS_VERSION,
+            "suite_path": str(suite_path),
+            "suite_sha256": suite_hash,
+            "task_count": task_count,
+            "repetitions": repetitions,
+            "tool_names": sorted(COMPARE_TOOL_ALLOWLIST),
+        },
         "summary": summary.to_dict(),
         "per_arm_task_ids": {
             name: [
