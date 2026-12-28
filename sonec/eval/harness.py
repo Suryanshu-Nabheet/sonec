@@ -55,6 +55,7 @@ class EvalResult(BaseModel):
     difficulty: str = "easy"
     tags: list[str] = Field(default_factory=list)
     agent: AgentRunResult | None = None
+    replicate: int = 1
     created_at: str = Field(default_factory=lambda: utc_now().isoformat())
 
 
@@ -71,6 +72,8 @@ class BenchmarkReport(BaseModel):
     mean_iterations: float = 0.0
     mean_tool_calls: float = 0.0
     tool_error_rate: float = 0.0
+    unique_task_count: int = 0
+    repetitions: int = 1
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -371,6 +374,10 @@ def build_report(name: str, results: list[EvalResult]) -> BenchmarkReport:
         if event.kind.value == "tool_result"
     ]
     tool_errors = sum(1 for event in tool_results if event.payload.get("ok") is False)
+    task_replicates: dict[str, set[int]] = {}
+    for result in results:
+        task_replicates.setdefault(result.task_id, set()).add(result.replicate)
+    repetitions = max((len(reps) for reps in task_replicates.values()), default=1)
 
     return BenchmarkReport(
         name=name,
@@ -385,6 +392,8 @@ def build_report(name: str, results: list[EvalResult]) -> BenchmarkReport:
         mean_iterations=(sum(agent.iterations for agent in agents) / len(agents) if agents else 0.0),
         mean_tool_calls=(len(tool_calls) / len(agents) if agents else 0.0),
         tool_error_rate=(tool_errors / len(tool_results) if tool_results else 0.0),
+        unique_task_count=len(task_replicates),
+        repetitions=repetitions,
     )
 
 

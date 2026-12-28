@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from sonec.eval.trainbench import build_trainbench_tasks
@@ -91,3 +92,20 @@ def test_prepare_fuel_and_corpus_mock(tmp_path: Path, monkeypatch) -> None:
     text = paths["mlx_train"].read_text(encoding="utf-8")
     assert "tool_calls" in text
     assert "Calling tool" not in text
+    source_manifest = json.loads(
+        (tmp_path / "corpus" / "from_rollouts" / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert len(source_manifest["source_sha256"]) == 64
+    assert source_manifest["task_ids"]
+    assert source_manifest["tool_schema_hashes"]
+    train_tasks = {
+        json.loads(line)["task"]
+        for line in (tmp_path / "corpus" / "train_chat.jsonl").read_text().splitlines()
+    }
+    valid_tasks = {
+        json.loads(line)["task"]
+        for line in (tmp_path / "corpus" / "valid_chat.jsonl").read_text().splitlines()
+    }
+    assert train_tasks
+    assert valid_tasks
+    assert train_tasks.isdisjoint(valid_tasks)

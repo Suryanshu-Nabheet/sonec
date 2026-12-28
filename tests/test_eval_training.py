@@ -81,6 +81,21 @@ def test_benchmark_report_tracks_agent_efficiency() -> None:
     assert report.tool_error_rate == 0.5
 
 
+def test_benchmark_report_counts_repeated_task_runs() -> None:
+    report = build_report(
+        "repeated",
+        [
+            EvalResult(task_id="a", passed=True, score=1.0, replicate=1),
+            EvalResult(task_id="a", passed=False, score=0.0, replicate=2),
+            EvalResult(task_id="b", passed=True, score=1.0, replicate=1),
+        ],
+    )
+    assert report.total == 3
+    assert report.unique_task_count == 2
+    assert report.repetitions == 2
+    assert report.pass_rate == 2 / 3
+
+
 def test_eval_seed_cannot_escape_workspace(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     outside = tmp_path / "outside.txt"

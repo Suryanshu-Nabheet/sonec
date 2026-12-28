@@ -52,8 +52,11 @@ async def run_arm(
     workspace_root: Path,
     out_path: Path,
     limit: int | None = None,
+    repeats: int = 1,
 ) -> BenchmarkReport:
-    """Run one live arm; fresh workspace per task."""
+    """Run one live arm; each replicate gets an isolated workspace per task."""
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
     data = json.loads(suite.read_text(encoding="utf-8"))
     name = data.get("name", suite.stem) if isinstance(data, dict) else suite.stem
     tasks = EvalHarness.load_tasks(suite)
@@ -68,49 +71,51 @@ async def run_arm(
     arm_root.mkdir(parents=True, exist_ok=True)
 
     results = []
-    for task in tasks:
-        ws = arm_root / task.id
-        if ws.exists():
-            shutil.rmtree(ws)
-        ws.mkdir(parents=True, exist_ok=True)
-        settings = load_settings(
-            workspace=ws,
-            provider=arm.provider,
-            base_url=arm.base_url.rstrip("/"),
-            model=arm.model,
-            api_key=arm.api_key,
-        )
-        harness = EvalHarness(workspace=ws)
-
-        def factory(t, _settings=settings, _ws=ws, _arm_root=arm_root):
-            # Keep trajectory logs outside the graded workspace so only_files
-            # restraint checks are not poisoned by .trajectories/*.jsonl.
-            runtime, *_ = build_runtime(
-                settings=_settings,
-                provider=None,
-                persist_memory=False,
-                log_dir=_arm_root / "_logs" / t.id,
-                goal_for_prompt=t.prompt,
-                tool_allowlist=COMPARE_TOOL_ALLOWLIST,
+    for replicate in range(1, repeats + 1):
+        for task in tasks:
+            ws = arm_root / f"replicate-{replicate:02d}" / task.id
+            if ws.exists():
+                shutil.rmtree(ws)
+            ws.mkdir(parents=True, exist_ok=True)
+            settings = load_settings(
+                workspace=ws,
+                provider=arm.provider,
+                base_url=arm.base_url.rstrip("/"),
+                model=arm.model,
+                api_key=arm.api_key,
             )
-            return runtime
+            harness = EvalHarness(workspace=ws)
 
-        try:
-            results.append(await harness.run_task(task, factory(task)))
-        except Exception as exc:  # noqa: BLE001
-            from sonec.eval.harness import EvalResult
-
-            results.append(
-                EvalResult(
-                    task_id=task.id,
-                    passed=False,
-                    score=0.0,
-                    details=[f"ERROR: {exc}"],
-                    difficulty=task.difficulty,
-                    tags=list(task.tags),
+            def factory(t, _settings=settings, _replicate=replicate):
+                runtime, *_ = build_runtime(
+                    settings=_settings,
+                    provider=None,
+                    persist_memory=False,
+                    log_dir=arm_root / "_logs" / f"replicate-{_replicate:02d}" / t.id,
+                    goal_for_prompt=t.prompt,
+                    tool_allowlist=COMPARE_TOOL_ALLOWLIST,
                 )
-            )
-        await asyncio.sleep(0.75)
+                return runtime
+
+            try:
+                result = await harness.run_task(task, factory(task))
+                result.replicate = replicate
+                results.append(result)
+            except Exception as exc:  # noqa: BLE001
+                from sonec.eval.harness import EvalResult
+
+                results.append(
+                    EvalResult(
+                        task_id=task.id,
+                        passed=False,
+                        score=0.0,
+                        details=[f"ERROR: {exc}"],
+                        difficulty=task.difficulty,
+                        tags=list(task.tags),
+                        replicate=replicate,
+                    )
+                )
+            await asyncio.sleep(0.75)
 
     from sonec.eval.harness import build_report
 
@@ -137,6 +142,8 @@ def summarize(
                 "pass_rate": r.pass_rate,
                 "passed": r.passed,
                 "total": r.total,
+                "unique_task_count": r.unique_task_count,
+                "repetitions": r.repetitions,
                 "mean_score": r.mean_score,
                 "mean_duration_s": r.mean_duration_s,
                 "mean_iterations": r.mean_iterations,
@@ -205,7 +212,12 @@ def write_compare_report(
         "summary": summary.to_dict(),
         "per_arm_task_ids": {
             name: [
-                {"task_id": r.task_id, "passed": r.passed, "score": r.score}
+                {
+                    "task_id": r.task_id,
+                    "replicate": r.replicate,
+                    "passed": r.passed,
+                    "score": r.score,
+                }
                 for r in report.results
             ]
             for name, report in reports.items()
@@ -221,13 +233,14 @@ def write_compare_report(
         "",
         f"Suite: `{summary.suite}`",
         "",
-        "| Arm | Kind | Pass rate | Passed | Mean score | Mean duration | Tool calls | Tool errors |",
-        "| --- | --- | --- | --- | --- | --- | ---: | ---: |",
+        "| Arm | Kind | Pass rate | Passed | Tasks × repeats | Mean score | Mean duration | Tool calls | Tool errors |",
+        "| --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: |",
     ]
     for a in summary.arms:
         lines.append(
             f"| {a['name']} | {a['kind']} | {a['pass_rate']:.0%} | "
-            f"{a['passed']}/{a['total']} | {a['mean_score']:.2f} | "
+            f"{a['passed']}/{a['total']} | "
+            f"{a['unique_task_count']} × {a['repetitions']} | {a['mean_score']:.2f} | "
             f"{a['mean_duration_s']:.1f}s | {a['mean_tool_calls']:.1f} | "
             f"{a['tool_error_rate']:.1%} |"
         )
@@ -277,6 +290,7 @@ def run_compare_sync(
     base_model: str,
     out_dir: Path,
     workspace_root: Path | None = None,
+    repeats: int = 1,
 ) -> CompareSummary:
     arms = [
         ArmSpec(name="sonec_lora", base_url=lora_url, model=lora_model, kind="lora"),
@@ -292,6 +306,7 @@ def run_compare_sync(
                 suite=suite,
                 workspace_root=ws_root,
                 out_path=out_dir / f"arm_{arm.name}.json",
+                repeats=repeats,
             )
 
     asyncio.run(_all())

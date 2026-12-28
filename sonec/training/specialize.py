@@ -17,7 +17,7 @@ from sonec.eval.sealed import collect_sealed_task_ids
 from sonec.eval.trainbench import build_trainbench_tasks, write_trainbench
 from sonec.models import BASE_HF, BASE_HF_MLX, BASE_MODEL, PRODUCT_MODEL, PRODUCT_SYSTEM
 from sonec.training.export import export_from_rollouts
-from sonec.training.pipeline import DatasetGenerator, TrainingPipeline
+from sonec.training.pipeline import DatasetGenerator, TrainingPipeline, split_examples_by_task
 from sonec.training.rollouts import run_rollouts_sync
 
 
@@ -1046,18 +1046,28 @@ def assemble_sft_corpus(
                 task=str(row.get("task_id") or "rollout"),
                 messages=msgs,
                 outcome="success",
-                metadata={"source": "live_rollout", "reward": row.get("reward")},
+                metadata={
+                    "source": "live_rollout",
+                    "reward": row.get("reward"),
+                    "harness_version": row.get("harness_version"),
+                    "tool_schema_hash": row.get("tool_schema_hash"),
+                    "model_id": row.get("model_id"),
+                },
             )
             kept += 1
 
     pipeline = TrainingPipeline(out_dir)
     manifest = gen.manifest()
-    jsonl = pipeline.export_jsonl(manifest, filename="train_chat.jsonl")
+    train_examples, valid_examples = split_examples_by_task(manifest.examples)
+    train_manifest = manifest.model_copy(update={"examples": train_examples})
+    valid_manifest = manifest.model_copy(update={"examples": valid_examples})
+    jsonl = pipeline.export_jsonl(train_manifest, filename="train_chat.jsonl")
+    pipeline.export_jsonl(valid_manifest, filename="valid_chat.jsonl")
     mlx_dir = out_dir / "mlx_data"
     mlx_dir.mkdir(parents=True, exist_ok=True)
     mlx_train = mlx_dir / "train.jsonl"
     with mlx_train.open("w", encoding="utf-8") as handle:
-        for ex in manifest.examples:
+        for ex in train_examples:
             messages = []
             for s in ex.trajectory:
                 msg = {"role": s.role, "content": s.content}
@@ -1069,37 +1079,41 @@ def assemble_sft_corpus(
                     msg["tool_calls"] = s.tool_calls
                 messages.append(msg)
             handle.write(json.dumps({"messages": messages}, ensure_ascii=False) + "\n")
-    lines = mlx_train.read_text(encoding="utf-8").splitlines() if mlx_train.exists() else []
-    if not lines:
+    if not train_examples:
         raise RuntimeError(
             "SFT corpus empty — need live passing trajectories. "
             "Run: sonec rollout --live --group-size 8 --limit 40"
         )
-    # Hold out by hash of line content (task-ish), not a contiguous prefix of train.
-    valid_lines: list[str] = []
-    train_lines: list[str] = []
-    for line in lines:
-        bucket = sum(ord(c) for c in line[:64]) % 10
-        if bucket == 0 and len(valid_lines) < max(1, len(lines) // 10):
-            valid_lines.append(line)
-        else:
-            train_lines.append(line)
-    if not train_lines:
-        train_lines = list(lines)
-        valid_lines = lines[:1]
-    mlx_train.write_text("\n".join(train_lines) + "\n", encoding="utf-8")
-    (mlx_dir / "valid.jsonl").write_text("\n".join(valid_lines) + "\n", encoding="utf-8")
+    valid_rows: list[str] = []
+    for ex in valid_examples:
+        messages = []
+        for step in ex.trajectory:
+            msg = {"role": step.role, "content": step.content}
+            if step.tool_name:
+                msg["name"] = step.tool_name
+            if step.tool_call_id:
+                msg["tool_call_id"] = step.tool_call_id
+            if step.tool_calls:
+                msg["tool_calls"] = step.tool_calls
+            messages.append(msg)
+        valid_rows.append(json.dumps({"messages": messages}, ensure_ascii=False))
+    (mlx_dir / "valid.jsonl").write_text("\n".join(valid_rows) + "\n", encoding="utf-8")
     manifest.save(out_dir / "manifest.json")
     pipeline.write_config(model=PRODUCT_MODEL, dataset_file="train_chat.jsonl")
     _write_json(
         out_dir / "corpus_stats.json",
         {
             "examples": len(manifest.examples),
+            "train_examples": len(train_examples),
+            "valid_examples": len(valid_examples),
+            "train_tasks": len({ex.task.strip().casefold() for ex in train_examples}),
+            "valid_tasks": len({ex.task.strip().casefold() for ex in valid_examples}),
+            "split_strategy": "stable_task_sha256_90_10",
             "gold_n": gold_n,
             "live_kept": kept,
             "mlx_train": str(mlx_train),
-            "mlx_train_n": len(train_lines),
-            "mlx_valid_n": len(valid_lines),
+            "mlx_train_n": len(train_examples),
+            "mlx_valid_n": len(valid_examples),
             "sealed_excluded_n": len(sealed),
             "format": "openai_tool_calls",
             "author": "Suryanshu Nabheet",

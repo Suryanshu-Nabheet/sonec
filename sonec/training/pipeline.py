@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -41,6 +43,35 @@ class DatasetManifest(BaseModel):
     @classmethod
     def load(cls, path: Path) -> DatasetManifest:
         return cls.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def split_examples_by_task(
+    examples: Sequence[TrainingExample], *, valid_fraction: float = 0.1
+) -> tuple[list[TrainingExample], list[TrainingExample]]:
+    """Make a deterministic train/validation split without task-level leakage."""
+    if not 0.0 < valid_fraction < 1.0:
+        raise ValueError("valid_fraction must be between 0 and 1")
+    task_keys = {example.task.strip().casefold() for example in examples}
+    if len(task_keys) < 2:
+        raise ValueError("at least two distinct tasks are required for a leak-free split")
+
+    def task_digest(task: str) -> bytes:
+        return hashlib.sha256(task.encode("utf-8")).digest()
+
+    ordered_tasks = sorted(task_keys, key=task_digest)
+    valid_tasks = {
+        task
+        for task in task_keys
+        if int.from_bytes(task_digest(task)[:8], "big") / 2**64 < valid_fraction
+    }
+    if not valid_tasks:
+        valid_tasks.add(ordered_tasks[0])
+    if len(valid_tasks) == len(task_keys):
+        valid_tasks.remove(ordered_tasks[-1])
+
+    train = [example for example in examples if example.task.strip().casefold() not in valid_tasks]
+    valid = [example for example in examples if example.task.strip().casefold() in valid_tasks]
+    return train, valid
 
 
 class DatasetGenerator:

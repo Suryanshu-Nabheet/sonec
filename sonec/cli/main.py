@@ -607,6 +607,12 @@ def compare_cmd(
         "--base-model",
         help="Model id as advertised by the base server",
     ),
+    repeats: int = typer.Option(
+        1,
+        "--repeats",
+        min=1,
+        help="Independent task-workspace repetitions per arm for a more stable comparison",
+    ),
     out: Path = typer.Option(Path("docs/results"), "--out", "-o"),
 ) -> None:
     """Live A/B: specialized sonec LoRA versus the unmodified base checkpoint."""
@@ -627,7 +633,7 @@ def compare_cmd(
     console.print(
         Panel.fit(
             f"suite={suite}\nlora={lora_url} ({lora_model})\n"
-            f"base={base_url} ({base_model})\n"
+            f"base={base_url} ({base_model})\nrepeats={repeats}\n"
             "Same harness; only weights/endpoint differ.\n"
             "Author: Suryanshu Nabheet — promote on CapabilityBench, not smoke alone.",
             title="sonec compare",
@@ -641,12 +647,15 @@ def compare_cmd(
         lora_model=lora_model,
         base_model=base_model,
         out_dir=out,
+        repeats=repeats,
     )
     for arm in summary.arms:
         color = "green" if arm["kind"] == "lora" else "white"
         console.print(
             f"[{color}]{arm['name']}[/]: pass_rate={arm['pass_rate']:.0%} "
-            f"({arm['passed']}/{arm['total']}) mean_score={arm['mean_score']:.2f}"
+            f"({arm['passed']}/{arm['total']}) tasks={arm['unique_task_count']} "
+            f"repeats={arm['repetitions']} mean_score={arm['mean_score']:.2f} "
+            f"tool_errors={arm['tool_error_rate']:.1%}"
         )
     console.print(f"winner={summary.winner or 'tie'} delta={summary.delta_pass_rate:+.0%}")
     console.print(f"Wrote {out / 'COMPARE_REPORT.json'} and COMPARE_REPORT.md")

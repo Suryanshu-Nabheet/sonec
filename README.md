@@ -222,7 +222,7 @@ SONEC_BASE_URL=http://127.0.0.1:8080/v1 \
 
 ```bash
 # Smoke (minutes) — published claim
-sonec compare -s examples/benchmarks/ab_agent_2b_hard.json -o docs/results
+sonec compare -s examples/benchmarks/ab_agent_2b_hard.json --repeats 3 -o docs/results
 
 # Cap200 (hours) — decision suite
 SKIP_SFT=1 ./scripts/capabilitybench_e2e.sh

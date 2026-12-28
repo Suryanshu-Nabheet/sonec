@@ -11,6 +11,7 @@ Agent SFT requires real ``tool_calls`` on assistant turns — never
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Literal
@@ -239,10 +240,26 @@ def export_from_rollouts(
     formats = formats or ["chat", "sharegpt", "mlx", "grpo_prompts"]
     examples = load_successful_rollouts(rollouts_jsonl, sealed_ids=sealed_ids)
     output_dir.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    with rollouts_jsonl.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
     meta = {
         "count": len(examples),
         "harness_version": HARNESS_VERSION,
         "source": str(rollouts_jsonl),
+        "source_sha256": digest.hexdigest(),
+        "task_ids": sorted({str(example["task_id"]) for example in examples}),
+        "tool_schema_hashes": sorted(
+            {str(example["tool_schema_hash"]) for example in examples if example.get("tool_schema_hash")}
+        ),
+        "model_ids": sorted(
+            {str(example["model_id"]) for example in examples if example.get("model_id")}
+        ),
+        "rollout_harness_versions": sorted(
+            {str(example["harness_version"]) for example in examples if example.get("harness_version")}
+        ),
+        "formats": formats,
         "sealed_excluded": sorted(sealed_ids or []),
         "require_openai_tool_calls": True,
     }
