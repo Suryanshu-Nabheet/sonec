@@ -5,6 +5,7 @@ Start small, repeat: fuel → corpus → LoRA → rejection winners → next ste
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -975,14 +976,25 @@ def prepare_rollout_fuel(
     live: bool = True,
     model: str | None = None,
     provider_name: str = "local",
+    task_suite: Path | None = None,
+    snapshot_root: Path | None = None,
 ) -> Path:
-    """Graded TrainBench rollouts for specialization.
+    """Graded repository-suite or TrainBench rollouts for specialization.
 
-    live=True: model under test (requires a reachable inference server).
-    live=False: oracle solver that emits structured tool_calls and passes graders.
+    A supplied task_suite is a JSON EvalTask list. Its seed_snapshot values are
+    resolved only under snapshot_root, which keeps repository reads path-confined.
     """
-    write_trainbench(Path("examples/benchmarks/trainbench_v1.json"), n=max(train_n, 16))
-    tasks = build_trainbench_tasks(n=train_n)
+    if task_suite:
+        from sonec.eval.harness import EvalHarness
+
+        tasks = EvalHarness.load_tasks(task_suite)[:train_n]
+        if not tasks:
+            raise ValueError(f"task suite has no tasks: {task_suite}")
+        if any(task.seed_snapshot for task in tasks) and snapshot_root is None:
+            raise ValueError("task suite uses seed_snapshot; provide snapshot_root")
+    else:
+        write_trainbench(Path("examples/benchmarks/trainbench_v1.json"), n=max(train_n, 16))
+        tasks = build_trainbench_tasks(n=train_n)
     if limit:
         tasks = tasks[:limit]
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -993,12 +1005,17 @@ def prepare_rollout_fuel(
         use_mock=not live,
         provider_name=provider_name,
         model=model,
+        snapshot_root=snapshot_root,
     )
     passed = [r for r in records if r.passed]
     _write_json(
         out_dir / "fuel_meta.json",
         {
-            "suite": "trainbench",
+            "suite": str(task_suite) if task_suite else "trainbench",
+            "suite_sha256": (
+                hashlib.sha256(task_suite.read_bytes()).hexdigest() if task_suite else None
+            ),
+            "repository_snapshots": _snapshot_provenance(tasks, snapshot_root),
             "live": live,
             "tasks": len(tasks),
             "group_size": group_size,
@@ -1009,6 +1026,56 @@ def prepare_rollout_fuel(
         },
     )
     return out_dir / "rollouts.jsonl"
+
+
+def _snapshot_provenance(tasks: list[Any], snapshot_root: Path | None) -> list[dict[str, Any]]:
+    """Capture the git revision and cleanliness of each repository used by tasks."""
+    snapshots = sorted({task.seed_snapshot for task in tasks if task.seed_snapshot})
+    if not snapshots:
+        return []
+    if snapshot_root is None:
+        raise ValueError("task suite uses seed_snapshot; provide snapshot_root")
+    root = snapshot_root.resolve()
+    provenance: list[dict[str, Any]] = []
+    for relative in snapshots:
+        source = (root / relative).resolve()
+        try:
+            source.relative_to(root)
+        except ValueError as exc:
+            raise ValueError(f"snapshot escapes snapshot_root: {relative}") from exc
+        if not source.is_dir():
+            raise ValueError(f"snapshot does not exist: {relative}")
+        revision = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        status = subprocess.run(
+            ["git", "-C", str(source), "status", "--porcelain", "--untracked-files=all"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        remote = subprocess.run(
+            ["git", "-C", str(source), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        provenance.append(
+            {
+                "snapshot": relative,
+                "git_commit": revision.stdout.strip() if revision.returncode == 0 else None,
+                "working_tree_clean": (
+                    status.returncode == 0 and not status.stdout.strip()
+                    if revision.returncode == 0
+                    else None
+                ),
+                "origin": remote.stdout.strip() if remote.returncode == 0 else None,
+            }
+        )
+    return provenance
 
 
 def assemble_sft_corpus(
@@ -1194,9 +1261,22 @@ def run_rl_rejection_round(
     limit: int = 8,
     live: bool = False,
     model: str = PRODUCT_MODEL,
+    task_suite: Path | None = None,
+    snapshot_root: Path | None = None,
 ) -> TrainReport:
     out_dir.mkdir(parents=True, exist_ok=True)
-    tasks = build_trainbench_tasks(n=max(limit, 8))[:limit]
+    if task_suite:
+        from sonec.eval.harness import EvalHarness
+
+        tasks = EvalHarness.load_tasks(task_suite)[:limit]
+        if not tasks:
+            return TrainReport("rl_rejection", False, f"task suite has no tasks: {task_suite}", {})
+        if any(task.seed_snapshot for task in tasks) and snapshot_root is None:
+            return TrainReport(
+                "rl_rejection", False, "task suite uses seed_snapshot; provide snapshot_root", {}
+            )
+    else:
+        tasks = build_trainbench_tasks(n=max(limit, 8))[:limit]
     records = run_rollouts_sync(
         tasks,
         out_dir / "rollouts",
@@ -1204,6 +1284,7 @@ def run_rl_rejection_round(
         use_mock=not live,
         provider_name="local",
         model=model,
+        snapshot_root=snapshot_root,
     )
     by_task: dict[str, list] = {}
     for r in records:
@@ -1231,6 +1312,7 @@ def run_rl_rejection_round(
             "winners": len(winners),
             "pass_rate": sum(1 for r in records if r.passed) / max(len(records), 1),
             "live": live,
+            "repository_snapshots": _snapshot_provenance(tasks, snapshot_root),
         },
     )
     return TrainReport(
@@ -1289,6 +1371,8 @@ def run_train_step(
     model: str | None = None,
     backend: str = "auto",
     hf_model: str | None = None,
+    task_suite: Path | None = None,
+    snapshot_root: Path | None = None,
 ) -> list[TrainReport]:
     """One specialization step on live passing trajectories (not mock chat)."""
     from sonec.training.backends import detect_backend, run_sft
@@ -1351,6 +1435,8 @@ def run_train_step(
                     train_n=train_n,
                     live=live_fuel,
                     model=inference_model if live_fuel else None,
+                    task_suite=task_suite,
+                    snapshot_root=snapshot_root,
                 )
                 reports.append(
                     TrainReport(
@@ -1427,6 +1513,8 @@ def run_train_step(
             limit=rl_limit,
             live=live_rl,
             model=inference_model,
+            task_suite=task_suite,
+            snapshot_root=snapshot_root,
         )
     )
 
@@ -1494,6 +1582,15 @@ def run_train_step(
     mf = write_product_modelfile(adapter_path=adapter, modelfile_out=root / "Modelfile")
     reports.append(TrainReport("modelfile", True, f"updated {mf}", {"modelfile": str(mf)}))
 
+    snapshots_used: bool | None = None if corpus_dir else False
+    snapshot_revision_data: list[dict[str, Any]] | None = None
+    if task_suite:
+        from sonec.eval.harness import EvalHarness
+
+        report_tasks = EvalHarness.load_tasks(task_suite)
+        snapshots_used = any(task.seed_snapshot for task in report_tasks)
+        snapshot_revision_data = _snapshot_provenance(report_tasks, snapshot_root)
+
     _write_json(
         art / "TRAIN_REPORT.json",
         {
@@ -1518,7 +1615,12 @@ def run_train_step(
                     if live_rl
                     else "mock_oracle_rejection_rollouts_on_synthetic_trainbench"
                 ),
-                "repository_snapshots_used": False if corpus_dir is None else None,
+                "repository_snapshots_used": snapshots_used,
+                "repository_snapshots": snapshot_revision_data,
+                "task_suite": str(task_suite.resolve()) if task_suite else None,
+                "task_suite_sha256": (
+                    hashlib.sha256(task_suite.read_bytes()).hexdigest() if task_suite else None
+                ),
                 "external_corpus_provenance": "unknown" if corpus_dir else None,
                 "gold_examples_included": gold_n > 0 and corpus_dir is None,
                 "reused_corpus": str(corpus_dir.resolve()) if corpus_dir else None,

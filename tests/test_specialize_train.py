@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from sonec.eval.trainbench import build_trainbench_tasks
 from sonec.training.pipeline import DatasetGenerator, split_task_ids
 from sonec.training.specialize import (
@@ -119,3 +120,47 @@ def test_prepare_fuel_and_corpus_mock(tmp_path: Path, monkeypatch) -> None:
     assert train_tasks
     assert valid_tasks
     assert train_tasks.isdisjoint(valid_tasks)
+
+
+def test_prepare_fuel_accepts_repository_task_suite(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    snapshot_root = tmp_path / "corpora"
+    (snapshot_root / "repo" / "src").mkdir(parents=True)
+    (snapshot_root / "repo" / "src" / "module.py").write_text("VALUE = 1\n")
+    suite = tmp_path / "repo_tasks.json"
+    suite.write_text(
+        json.dumps(
+            {
+                "tasks": [
+                    {
+                        "id": "repo-task-1",
+                        "name": "Inspect repo",
+                        "prompt": "Inspect this repository and say hello.",
+                        "seed_snapshot": "repo",
+                        "checks": [],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="snapshot_root"):
+        prepare_rollout_fuel(
+            tmp_path / "without_root",
+            train_n=1,
+            live=False,
+            task_suite=suite,
+        )
+
+    fuel = prepare_rollout_fuel(
+        tmp_path / "fuel",
+        group_size=1,
+        train_n=1,
+        live=False,
+        task_suite=suite,
+        snapshot_root=snapshot_root,
+    )
+    metadata = json.loads((fuel.parent / "fuel_meta.json").read_text(encoding="utf-8"))
+    assert metadata["suite"] == str(suite)
+    assert len(metadata["suite_sha256"]) == 64
+    assert metadata["tasks"] == 1

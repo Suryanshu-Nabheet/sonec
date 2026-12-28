@@ -5,7 +5,9 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import os
 import shlex
+import shutil
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -45,6 +47,7 @@ class EvalTask(BaseModel):
     timeout_s: float = 300.0
     difficulty: str = "easy"
     seed_files: dict[str, str] = Field(default_factory=dict)
+    seed_snapshot: str | None = None
 
 class EvalResult(BaseModel):
     task_id: str
@@ -93,6 +96,7 @@ class EvalHarness:
         self,
         *,
         workspace: Path,
+        snapshot_root: Path | None = None,
         run_command: Callable[[str], Awaitable[dict[str, Any]]] | None = None,
         enable_default_commands: bool = True,
     ) -> None:
@@ -107,6 +111,7 @@ class EvalHarness:
             )
         self.workspace.mkdir(parents=True, exist_ok=True)
         self._workspace = Workspace(self.workspace)
+        self.snapshot_root = snapshot_root.resolve() if snapshot_root else None
         if run_command is not None:
             self.run_command = run_command
         elif enable_default_commands:
@@ -273,7 +278,33 @@ class EvalHarness:
         raise EvalError(f"Unknown check kind: {check.kind}")
 
     def apply_seeds(self, task: EvalTask) -> None:
-        """Materialize held-out seed files before the agent runs."""
+        """Materialize a repository snapshot and seed files before the agent runs."""
+        if task.seed_snapshot:
+            if self.snapshot_root is None:
+                raise EvalError("Task references seed_snapshot but no snapshot_root was configured")
+            relative = Path(task.seed_snapshot)
+            if relative.is_absolute() or ".." in relative.parts:
+                raise EvalError("seed_snapshot must be a relative path inside snapshot_root")
+            source = (self.snapshot_root / relative).resolve()
+            if not _is_relative_to(source, self.snapshot_root) or not source.is_dir():
+                raise EvalError(f"seed_snapshot not found inside snapshot_root: {task.seed_snapshot}")
+            for current, directories, files in os.walk(source, followlinks=False):
+                directories[:] = [name for name in directories if name != ".git"]
+                for name in directories + files:
+                    item = Path(current) / name
+                    if item.is_symlink():
+                        raise EvalError(
+                            f"seed_snapshot contains a symlink: {item.relative_to(source)}"
+                        )
+            for item in source.iterdir():
+                if item.name == ".git":
+                    continue
+                dest = self.workspace / item.name
+                if item.is_dir():
+                    shutil.copytree(item, dest, ignore=shutil.ignore_patterns(".git"))
+                elif item.is_file():
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(item, dest)
         for rel, content in task.seed_files.items():
             path = self._workspace.resolve(rel)
             path.parent.mkdir(parents=True, exist_ok=True)

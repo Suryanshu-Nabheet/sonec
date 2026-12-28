@@ -111,6 +111,31 @@ def test_eval_seed_cannot_escape_workspace(tmp_path: Path) -> None:
     assert not outside.exists()
 
 
+def test_eval_harness_materializes_confined_repository_snapshot(tmp_path: Path) -> None:
+    snapshot_root = tmp_path / "snapshots"
+    repo = snapshot_root / "sample-repo"
+    repo.mkdir(parents=True)
+    (repo / "README.md").write_text("repository context\n")
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text("git metadata\n")
+
+    workspace = tmp_path / "workspace"
+    harness = EvalHarness(workspace=workspace, snapshot_root=snapshot_root)
+    task = EvalTask(
+        id="repo-task",
+        name="Repository task",
+        prompt="Inspect the repository",
+        seed_snapshot="sample-repo",
+    )
+    harness.apply_seeds(task)
+    assert (workspace / "README.md").read_text() == "repository context\n"
+    assert not (workspace / ".git").exists()
+
+    escaped = task.model_copy(update={"seed_snapshot": "../outside"})
+    with pytest.raises(EvalError, match="relative path"):
+        harness.apply_seeds(escaped)
+
+
 @pytest.mark.asyncio
 async def test_eval_check_cannot_read_outside_workspace(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"

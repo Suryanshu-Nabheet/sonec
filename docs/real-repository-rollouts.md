@@ -1,0 +1,44 @@
+# Real repository rollout tasks
+
+`sonec corpora --sync` checks out repository snapshots. A graded task suite can
+now use those snapshots as rollout workspaces instead of copying miniature
+`seed_files` into an empty directory.
+
+Each task can set `seed_snapshot` to a path relative to `--snapshot-root`:
+
+```json
+{
+  "tasks": [
+    {
+      "id": "sample-fix-001",
+      "name": "Fix the sample parser edge case",
+      "prompt": "Fix the parser so an empty optional value is preserved. Add or update a regression test and run the focused test.",
+      "difficulty": "medium",
+      "tags": ["bugfix", "tests"],
+      "seed_snapshot": "my-repository",
+      "checks": [
+        {"kind": "command", "path": "python -m pytest -q tests/test_parser.py"}
+      ]
+    }
+  ]
+}
+```
+
+Run live rollouts and rejection sampling against the same task suite with:
+
+```bash
+sonec train --step \
+  --task-suite examples/my_repo_tasks.json \
+  --snapshot-root corpora \
+  --live-fuel --live-rl \
+  --gold-n 0
+```
+
+Use pinned, clean repository revisions for reproducible data. The snapshot
+reference is restricted to the selected snapshot root; `.git` metadata is
+omitted from each disposable workspace and symlinks are rejected. Task checks
+must provide deterministic grading, usually through focused tests. A repository
+clone by itself is not a training example, and this path does not create issue
+prompts or graders automatically. The report records the task-suite path and
+SHA-256, plus each referenced repository's Git commit, origin, and working-tree
+cleanliness when available, so results can be tied back to source snapshots.

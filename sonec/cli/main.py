@@ -845,7 +845,20 @@ def train_cmd(
         "--gold-n",
         help="Curated bootstrap examples for patch, tool recovery, and memory behavior (0 disables)",
     ),
-    train_n: int = typer.Option(40, "--train-n", help="TrainBench tasks for live fuel"),
+    train_n: int = typer.Option(40, "--train-n", help="Tasks for live fuel"),
+    task_suite: Path | None = typer.Option(
+        None,
+        "--task-suite",
+        exists=True,
+        help="JSON graded task suite; tasks may reference seed_snapshot under snapshot-root",
+    ),
+    snapshot_root: Path | None = typer.Option(
+        None,
+        "--snapshot-root",
+        exists=True,
+        file_okay=False,
+        help="Root containing checked-out repository snapshots referenced by the task suite",
+    ),
     skip_sft: bool = typer.Option(False, "--skip-sft"),
     skip_fuel: bool = typer.Option(False, "--skip-fuel", help="Reuse existing fuel rollouts"),
     corpus: Path | None = typer.Option(
@@ -921,6 +934,8 @@ def train_cmd(
             rollout_group=rollout_group,
             rl_group=rl_group,
             rl_limit=rl_limit,
+            task_suite=task_suite,
+            snapshot_root=snapshot_root,
         )
         for r in reports:
             color = "green" if r.ok else "red"

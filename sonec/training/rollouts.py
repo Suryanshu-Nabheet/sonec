@@ -88,6 +88,7 @@ class RolloutFactory:
         provider: LLMProvider | None = None,
         provider_name: str = "local",
         model: str | None = None,
+        snapshot_root: Path | None = None,
     ) -> None:
         self.output_dir = output_dir
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -96,6 +97,7 @@ class RolloutFactory:
         self.provider = provider
         self.provider_name = provider_name
         self.model = model
+        self.snapshot_root = snapshot_root
         self.records_path = self.output_dir / "rollouts.jsonl"
         # Fresh file each factory run so live/oracle fuels do not mix.
         if self.records_path.exists():
@@ -153,7 +155,7 @@ class RolloutFactory:
                 goal_for_prompt=task.prompt,
             )
             del registry
-            harness = EvalHarness(workspace=ws)
+            harness = EvalHarness(workspace=ws, snapshot_root=self.snapshot_root)
             harness.apply_seeds(task)
             timed_out = False
             try:
@@ -249,6 +251,7 @@ def run_rollouts_sync(
     use_mock: bool = True,
     provider_name: str = "local",
     model: str | None = None,
+    snapshot_root: Path | None = None,
 ) -> list[RolloutRecord]:
     factory = RolloutFactory(
         output_dir=output_dir,
@@ -257,5 +260,6 @@ def run_rollouts_sync(
         provider=None,
         provider_name=provider_name,
         model=model,
+        snapshot_root=snapshot_root,
     )
     return asyncio.run(factory.run_tasks(tasks, group_size=group_size))
