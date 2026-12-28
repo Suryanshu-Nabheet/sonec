@@ -27,7 +27,12 @@ trap cleanup EXIT
 
 echo "=== capabilitybench 200 pipeline ==="
 echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-echo "SKIP_SFT=${SKIP_SFT:-0} SKIP_BOARD=${SKIP_BOARD:-1}"
+REPEATS="${REPEATS:-3}"
+if [[ ! "$REPEATS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "REPEATS must be a positive integer (got: $REPEATS)" >&2
+  exit 2
+fi
+echo "SKIP_SFT=${SKIP_SFT:-0} SKIP_BOARD=${SKIP_BOARD:-1} REPEATS=$REPEATS"
 
 echo "=== regenerate sealed CapabilityBench ==="
 sonec capabilitybench
@@ -101,12 +106,13 @@ done
 curl -sf http://127.0.0.1:8080/v1/models >/dev/null || { echo "LoRA serve failed"; exit 1; }
 curl -sf http://127.0.0.1:8081/v1/models >/dev/null || { echo "base serve failed"; exit 1; }
 
-echo "=== MLX compare on CapabilityBench (200×2 arms; expect hours) ==="
+echo "=== MLX compare on CapabilityBench (200×2 arms×$REPEATS; expect hours) ==="
 PYTHONUNBUFFERED=1 sonec compare \
   --suite examples/benchmarks/capabilitybench_v1.json \
   --out docs/results \
   --lora-url http://127.0.0.1:8080/v1 \
-  --base-url http://127.0.0.1:8081/v1
+  --base-url http://127.0.0.1:8081/v1 \
+  --repeats "$REPEATS"
 
 if [[ "${SKIP_BOARD:-1}" == "1" ]]; then
   echo "=== multi-model board skipped (SKIP_BOARD=1; set SKIP_BOARD=0 to run) ==="
@@ -141,6 +147,7 @@ PY
     --suite examples/benchmarks/capabilitybench_v1.json \
     --arms configs/leaderboard/arms_resolved.json \
     --out "$OUT" \
+    --repeats "$REPEATS" \
     --fresh
   cp -f "$OUT/LEADERBOARD.md" docs/results/leaderboard_2b/LEADERBOARD.md
   cp -f "$OUT/LEADERBOARD.json" docs/results/leaderboard_2b/LEADERBOARD.json 2>/dev/null || true

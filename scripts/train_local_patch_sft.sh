@@ -9,6 +9,7 @@ PYTHON_BIN="${PYTHON_BIN:-$ROOT/.venv/bin/python}"
 HISTORY_DEPTH="${HISTORY_DEPTH:-500}"
 SFT_ITERS="${SFT_ITERS:-500}"
 RUN_CAPABILITYBENCH="${RUN_CAPABILITYBENCH:-1}"
+BENCH_REPEATS="${BENCH_REPEATS:-3}"
 
 if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
   echo "This script targets Apple Silicon with MLX. Use a supported local CUDA setup on Linux." >&2
@@ -72,8 +73,8 @@ echo "=== Train patch SFT only ==="
   --gold-n 0 --skip-rl
 
 if [[ "$RUN_CAPABILITYBENCH" == "1" ]]; then
-  echo "=== Matched base-versus-adapter CapabilityBench (200 tasks) ==="
-  SKIP_SFT=1 SKIP_BOARD=1 ./scripts/capabilitybench_e2e.sh
+  echo "=== Matched base-versus-adapter CapabilityBench (200 tasks, $BENCH_REPEATS repeats) ==="
+  REPEATS="$BENCH_REPEATS" SKIP_SFT=1 SKIP_BOARD=1 ./scripts/capabilitybench_e2e.sh
 elif [[ "$RUN_CAPABILITYBENCH" != "0" ]]; then
   echo "RUN_CAPABILITYBENCH must be 0 or 1 (got: $RUN_CAPABILITYBENCH)" >&2
   exit 2
