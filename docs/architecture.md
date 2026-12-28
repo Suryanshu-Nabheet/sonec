@@ -29,7 +29,7 @@ CLI / MCP / HTTP
 - Harness schema v1.1 exposes `fs_patch` for multiple exact, unique SEARCH/REPLACE edits that validate before writing, plus `memory_note` and `memory_search` for durable, workspace-local project notes.
 - The prompt favors localized patch tools on existing files and tells the agent to inspect and recover from a failed verification command instead of repeating it unchanged.
 - Training defaults include 24 curated bootstrap examples covering the new patch, memory, and recovery behaviors. This is format supervision, not proof of a capability gain.
-- SFT train/validation assignment is stable by normalized task key, keeping repeated rollouts and duplicate prompts on one side; validation examples are exported separately.
+- SFT and GRPO-lite train/validation assignment is stable by normalized task key, keeping repeated rollouts and duplicate prompts on one side; validation examples are exported separately.
 - Live compare supports independent `--repeats` per task and records unique task count, replicate count, tool usage, and tool errors. Use the same repeat count and endpoints for every arm.
 - **Write-first / patch-after-read** in the system prompt — agents must not stop after `fs_read` alone.
 - **Small-file `fs_read`** returns raw text (no `N|` prefixes) so edits paste correctly.

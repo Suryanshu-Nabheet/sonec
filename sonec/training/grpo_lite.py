@@ -18,6 +18,7 @@ from typing import Any
 from sonec.eval.trainbench import build_trainbench_tasks
 from sonec.models import BASE_HF_MLX
 from sonec.training.export import _trajectory_to_messages
+from sonec.training.pipeline import split_task_ids
 from sonec.training.rollouts import run_rollouts_sync
 from sonec.training.specialize import TrainReport, _write_json, run_mlx_sft
 
@@ -139,18 +140,22 @@ def run_grpo_lite(
     mlx_dir = art / "mlx_data"
     mlx_dir.mkdir(parents=True, exist_ok=True)
     train = mlx_dir / "train.jsonl"
-    with train.open("w", encoding="utf-8") as handle:
-        for row in selected:
-            handle.write(json.dumps({"messages": row["messages"]}, ensure_ascii=False) + "\n")
-    lines = train.read_text(encoding="utf-8").splitlines() if train.exists() else []
-    if not lines:
+    if not selected:
         raise RuntimeError(
             "GRPO-lite produced empty corpus — need some positive rewards. "
             "Try --mock, or ensure sonec serve-llm is up for --live."
         )
-    (mlx_dir / "valid.jsonl").write_text(
-        "\n".join(lines[: max(1, len(lines) // 10)]) + "\n", encoding="utf-8"
-    )
+    train_tasks, valid_tasks = split_task_ids([row["task_id"] for row in selected])
+    train_rows = [row for row in selected if row["task_id"].casefold() in train_tasks]
+    valid_rows = [row for row in selected if row["task_id"].casefold() in valid_tasks]
+    if not train_rows or not valid_rows:
+        raise RuntimeError("GRPO-lite needs selected examples from both train and validation tasks")
+    for path, rows in ((train, train_rows), (mlx_dir / "valid.jsonl", valid_rows)):
+        path.write_text(
+            "".join(json.dumps({"messages": row["messages"]}, ensure_ascii=False) + "\n" for row in rows),
+            encoding="utf-8",
+        )
+    lines = train.read_text(encoding="utf-8").splitlines()
 
     sft = run_mlx_sft(
         data_dir=mlx_dir,
@@ -171,6 +176,9 @@ def run_grpo_lite(
             "positive_advantage": n_pos,
             "absolute_passers": n_pass,
             "corpus_lines": len(lines),
+            "train_task_ids": sorted(train_tasks),
+            "valid_task_ids": sorted(valid_tasks),
+            "split_strategy": "stable_task_sha256_90_10",
             "live": live,
             "lora_layers": lora_layers,
             "model": inference_model,

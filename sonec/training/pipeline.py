@@ -45,13 +45,13 @@ class DatasetManifest(BaseModel):
         return cls.model_validate_json(path.read_text(encoding="utf-8"))
 
 
-def split_examples_by_task(
-    examples: Sequence[TrainingExample], *, valid_fraction: float = 0.1
-) -> tuple[list[TrainingExample], list[TrainingExample]]:
-    """Make a deterministic train/validation split without task-level leakage."""
+def split_task_ids(
+    task_ids: Sequence[str], *, valid_fraction: float = 0.1
+) -> tuple[set[str], set[str]]:
+    """Partition task identifiers deterministically for a leak-free holdout."""
     if not 0.0 < valid_fraction < 1.0:
         raise ValueError("valid_fraction must be between 0 and 1")
-    task_keys = {example.task.strip().casefold() for example in examples}
+    task_keys = {task.strip().casefold() for task in task_ids if task.strip()}
     if len(task_keys) < 2:
         raise ValueError("at least two distinct tasks are required for a leak-free split")
 
@@ -68,8 +68,18 @@ def split_examples_by_task(
         valid_tasks.add(ordered_tasks[0])
     if len(valid_tasks) == len(task_keys):
         valid_tasks.remove(ordered_tasks[-1])
+    return task_keys - valid_tasks, valid_tasks
 
-    train = [example for example in examples if example.task.strip().casefold() not in valid_tasks]
+
+def split_examples_by_task(
+    examples: Sequence[TrainingExample], *, valid_fraction: float = 0.1
+) -> tuple[list[TrainingExample], list[TrainingExample]]:
+    """Make a deterministic train/validation split without task-level leakage."""
+    train_tasks, valid_tasks = split_task_ids(
+        [example.task for example in examples], valid_fraction=valid_fraction
+    )
+
+    train = [example for example in examples if example.task.strip().casefold() in train_tasks]
     valid = [example for example in examples if example.task.strip().casefold() in valid_tasks]
     return train, valid
 

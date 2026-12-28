@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from sonec.eval.trainbench import build_trainbench_tasks
-from sonec.training.pipeline import DatasetGenerator
+from sonec.training.pipeline import DatasetGenerator, split_task_ids
 from sonec.training.specialize import (
     assemble_sft_corpus,
     generate_gold_agent_examples,
@@ -18,6 +18,16 @@ def test_trainbench_size() -> None:
     tasks = build_trainbench_tasks(n=60)
     assert len(tasks) == 60
     assert all(t.id.startswith("train-") for t in tasks)
+
+
+def test_task_split_is_stable_and_disjoint() -> None:
+    tasks = [f"task-{index}" for index in range(24)]
+    train, valid = split_task_ids(tasks)
+    train_again, valid_again = split_task_ids(list(reversed(tasks)))
+    assert train and valid
+    assert train.isdisjoint(valid)
+    assert train | valid == set(tasks)
+    assert (train, valid) == (train_again, valid_again)
 
 
 def test_trainbench_pyutil_pkggreet_kinds() -> None:
