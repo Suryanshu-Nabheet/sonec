@@ -189,11 +189,31 @@ def test_external_corpus_provenance_records_hashes_and_license(tmp_path: Path) -
 
     corpus = tmp_path / "corpus"
     corpus.mkdir()
-    (corpus / "train.jsonl").write_text('{"messages": []}\n')
-    (corpus / "valid.jsonl").write_text('{"messages": []}\n')
+    row = {
+        "id": "source-abc123",
+        "messages": [
+            {"role": "user", "content": "Make a source change"},
+            {"role": "assistant", "content": "```diff\\n+change\\n```"},
+        ],
+        "metadata": {
+            "data_kind": "git_commit_patch_sft",
+            "graded": False,
+            "tool_trajectory": False,
+            "commit": "abc123",
+            "patch_sha256": "a" * 64,
+            "license_spdx": "MIT",
+        },
+    }
+    serialized = json.dumps(row) + "\n"
+    (corpus / "train.jsonl").write_text(serialized)
+    (corpus / "valid.jsonl").write_text(
+        serialized.replace("source-abc123", "source-def456").replace("abc123", "def456")
+    )
     (corpus / "SOURCE_LICENSE_MIT.txt").write_text("MIT License\n")
     (corpus / "summary.json").write_text(
         '{"data_kind":"combined_git_commit_patch_sft_only",'
+        '"sources":[{"license_spdx":"MIT"}],'
+        '"train_examples":1,"valid_examples":1,'
         '"license_copies":["SOURCE_LICENSE_MIT.txt"]}'
     )
 
@@ -201,3 +221,19 @@ def test_external_corpus_provenance_records_hashes_and_license(tmp_path: Path) -
     assert len(provenance["train_sha256"]) == 64
     assert len(provenance["valid_sha256"]) == 64
     assert provenance["summary"]["data_kind"] == "combined_git_commit_patch_sft_only"
+
+
+def test_external_corpus_provenance_rejects_malformed_rows(tmp_path: Path) -> None:
+    from sonec.training.specialize import _external_corpus_provenance
+
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "train.jsonl").write_text("{}\n")
+    (corpus / "SOURCE_LICENSE_MIT.txt").write_text("MIT License\n")
+    (corpus / "summary.json").write_text(
+        '{"data_kind":"git_commit_patch_sft_only","license_spdx":"MIT",'
+        '"license_copy":"SOURCE_LICENSE_MIT.txt","train_examples":1,"valid_examples":0}'
+    )
+
+    with pytest.raises(ValueError, match="missing or duplicate example id"):
+        _external_corpus_provenance(corpus)

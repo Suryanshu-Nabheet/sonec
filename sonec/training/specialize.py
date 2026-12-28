@@ -35,8 +35,69 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def _validate_patch_corpus_split(
+    path: Path,
+    *,
+    expected_examples: int,
+    allowed_licenses: set[str],
+) -> set[str]:
+    """Reject malformed or provenance-free rows in generated patch corpora."""
+    if expected_examples == 0 and not path.exists():
+        return set()
+    if not path.is_file():
+        raise ValueError(f"missing patch corpus split: {path.name}")
+    ids: set[str] = set()
+    count = 0
+    with path.open(encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON in {path.name}:{line_number}: {exc}") from exc
+            if not isinstance(row, dict):
+                raise ValueError(f"expected JSON object in {path.name}:{line_number}")
+            example_id = str(row.get("id") or "")
+            messages = row.get("messages")
+            metadata = row.get("metadata")
+            if not example_id or example_id in ids:
+                raise ValueError(f"missing or duplicate example id in {path.name}:{line_number}")
+            if not isinstance(messages, list):
+                raise ValueError(f"missing messages list in {path.name}:{line_number}")
+            roles = {message.get("role") for message in messages if isinstance(message, dict)}
+            if not {"user", "assistant"}.issubset(roles) or not any(
+                message.get("role") == "assistant" and str(message.get("content") or "").strip()
+                for message in messages
+                if isinstance(message, dict)
+            ):
+                raise ValueError(f"missing user/assistant patch content in {path.name}:{line_number}")
+            if not isinstance(metadata, dict):
+                raise ValueError(f"missing metadata in {path.name}:{line_number}")
+            if (
+                metadata.get("data_kind") != "git_commit_patch_sft"
+                or metadata.get("graded") is not False
+                or metadata.get("tool_trajectory") is not False
+                or not metadata.get("commit")
+                or len(str(metadata.get("patch_sha256") or "")) != 64
+                or any(
+                    character not in "0123456789abcdef"
+                    for character in str(metadata.get("patch_sha256") or "").lower()
+                )
+                or metadata.get("license_spdx") not in allowed_licenses
+            ):
+                raise ValueError(f"unverified patch provenance in {path.name}:{line_number}")
+            ids.add(example_id)
+            count += 1
+    if count != expected_examples:
+        raise ValueError(
+            f"{path.name} contains {count} examples; summary declares {expected_examples}"
+        )
+    return ids
+
+
 def _external_corpus_provenance(corpus_dir: Path) -> dict[str, Any]:
-    """Summarize training-file hashes and any generated corpus license manifest."""
+    """Summarize training-file hashes and validate generated corpus provenance."""
     root = corpus_dir.expanduser().resolve()
     train_path = next(
         (path for path in (root / "train.jsonl", root / "mlx_data" / "train.jsonl") if path.is_file()),
@@ -66,6 +127,28 @@ def _external_corpus_provenance(corpus_dir: Path) -> dict[str, Any]:
                 raise ValueError("corpus license path escapes the corpus directory") from exc
             if not license_path.is_file() or not license_path.stat().st_size:
                 raise ValueError(f"missing source license copy: {relative}")
+        source_licenses = {
+            str(source.get("license_spdx"))
+            for source in summary.get("sources", [])
+            if isinstance(source, dict) and source.get("license_spdx")
+        }
+        if summary.get("license_spdx"):
+            source_licenses.add(str(summary["license_spdx"]))
+        if not source_licenses:
+            raise ValueError("external patch corpus summary has no source license identifiers")
+        train_ids = _validate_patch_corpus_split(
+            train_path,
+            expected_examples=int(summary.get("train_examples", -1)),
+            allowed_licenses=source_licenses,
+        )
+        valid_ids = _validate_patch_corpus_split(
+            valid_path,
+            expected_examples=int(summary.get("valid_examples", -1)),
+            allowed_licenses=source_licenses,
+        )
+        overlap = train_ids & valid_ids
+        if overlap:
+            raise ValueError(f"patch corpus train/validation IDs overlap: {sorted(overlap)[:3]}")
     if not train_path.is_file() or not train_path.stat().st_size:
         raise ValueError(f"external training corpus is missing nonempty train.jsonl: {root}")
     return {
