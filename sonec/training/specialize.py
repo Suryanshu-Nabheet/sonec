@@ -1490,6 +1490,7 @@ def run_train_step(
     rl_limit: int = 16,
     skip_rl: bool = False,
     skip_sft: bool = False,
+    rft_after_rl: bool = False,
     skip_fuel: bool = False,
     live_fuel: bool = True,
     live_rl: bool = True,
@@ -1659,7 +1660,7 @@ def run_train_step(
     rl_rollouts = art / "rl" / "rollouts" / "rollouts.jsonl"
     winners_path = art / "rl" / "winners.jsonl"
     if (
-        not skip_sft
+        (not skip_sft or rft_after_rl)
         and not skip_rl
         and info.available
         and winners_path.is_file()

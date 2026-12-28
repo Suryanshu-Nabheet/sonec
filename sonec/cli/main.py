@@ -908,6 +908,11 @@ def train_cmd(
         help="Root containing checked-out repository snapshots referenced by the task suite",
     ),
     skip_sft: bool = typer.Option(False, "--skip-sft"),
+    rft_after_rl: bool = typer.Option(
+        False,
+        "--rft-after-rl",
+        help="When --skip-sft is set, still SFT on passing rejection winners",
+    ),
     skip_fuel: bool = typer.Option(False, "--skip-fuel", help="Reuse existing fuel rollouts"),
     corpus: Path | None = typer.Option(
         None, "--corpus", help="Reuse existing mlx_data dir (skip fuel+assemble)"
@@ -968,7 +973,7 @@ def train_cmd(
             Panel.fit(
                 f"Specialize — backend={info.name} ({info.detail})\n"
                 f"data={data_mode} SFT={sft_iters} gold={gold_n}\n"
-                f"{rl_mode}\n"
+                f"{rl_mode} rft_after_rl={rft_after_rl}\n"
                 f"mlx={mlx_model} hf={resolved_hf}\n"
                 "Retain the adapter only when CapabilityBench pass rate improves.",
                 title="sonec train",
@@ -981,6 +986,7 @@ def train_cmd(
             gold_n=gold_n,
             train_n=train_n,
             skip_sft=skip_sft,
+            rft_after_rl=rft_after_rl,
             skip_fuel=skip_fuel,
             live_fuel=live_fuel,
             live_rl=live_rl,
