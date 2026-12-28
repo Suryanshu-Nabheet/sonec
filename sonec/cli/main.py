@@ -9,6 +9,7 @@ from pathlib import Path
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -971,7 +972,7 @@ def train_cmd(
         )
         console.print(
             Panel.fit(
-                f"Specialize — backend={info.name} ({info.detail})\n"
+                f"Specialize — backend={info.name} ({escape(info.detail)})\n"
                 f"data={data_mode} SFT={sft_iters} gold={gold_n}\n"
                 f"{rl_mode} rft_after_rl={rft_after_rl}\n"
                 f"mlx={mlx_model} hf={resolved_hf}\n"
@@ -1004,7 +1005,7 @@ def train_cmd(
         )
         for r in reports:
             color = "green" if r.ok else "red"
-            console.print(f"[{color}]{r.phase}[/]: {r.detail}")
+            console.print(f"[{color}]{r.phase}[/]: {escape(r.detail)}")
         status = weight_status()
         console.print("Report: artifacts/train/TRAIN_REPORT.json")
         console.print(f"Weights: {'ready' if status.ready else 'not ready'} — {status.detail}")
