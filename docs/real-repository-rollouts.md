@@ -50,6 +50,21 @@ sonec train --step \
   --backend mlx
 ```
 
+For a one-command Apple Silicon setup and patch-SFT run, create the project
+environment once, then run the checked script:
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[train]'
+./scripts/train_local_patch_sft.sh
+```
+
+`HISTORY_DEPTH` and `SFT_ITERS` can be set before running the script. It
+verifies both license checks, fetches bounded history from the pinned commits,
+builds the 90/10 SFT corpus, and runs MLX SFT without starting RL. This is a
+patch-edit specialization run; benchmark it before deciding whether it improved
+Sonec. It does not guarantee a top competition score.
+
 Each task can set `seed_snapshot` to a path relative to `--snapshot-root`:
 
 ```json
