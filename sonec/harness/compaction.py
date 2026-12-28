@@ -45,6 +45,14 @@ def compact_messages(
         return messages
 
     system = messages[0] if messages and messages[0].role == Role.SYSTEM else None
+    memory_context = next(
+        (
+            msg
+            for msg in messages
+            if msg.role == Role.USER and (msg.content or "").startswith("PROJECT MEMORY ")
+        ),
+        None,
+    )
     # First real user message (the goal)
     user_goal: Message | None = None
     for msg in messages:
@@ -56,6 +64,8 @@ def compact_messages(
                 continue
             if content.startswith("Guidance:"):
                 continue
+            if content.startswith("PROJECT MEMORY "):
+                continue
             user_goal = msg
             break
     if user_goal is None and goal.strip():
@@ -63,15 +73,15 @@ def compact_messages(
 
     head_start = 1 if system else 0
     mid_start = head_start
-    if user_goal is not None and mid_start < len(messages):
-        at = messages[mid_start]
-        if at is user_goal or at.role == Role.USER:
-            mid_start += 1
+    if user_goal is not None:
+        goal_index = next((i for i, message in enumerate(messages) if message is user_goal), None)
+        if goal_index is not None:
+            mid_start = goal_index + 1
 
     recent_start = _align_recent_start(messages, keep_recent)
     recent = messages[recent_start:]
     # Avoid duplicating user_goal / system inside recent
-    recent = [m for m in recent if m is not system and m is not user_goal]
+    recent = [m for m in recent if m is not system and m is not user_goal and m is not memory_context]
 
     middle = messages[mid_start:recent_start]
     summary_bits: list[str] = []
@@ -94,6 +104,8 @@ def compact_messages(
     out: list[Message] = []
     if system:
         out.append(system)
+    if memory_context is not None:
+        out.append(memory_context)
     if user_goal is not None:
         out.append(user_goal)
     out.append(summary)

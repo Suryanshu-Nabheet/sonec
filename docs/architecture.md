@@ -26,7 +26,7 @@ CLI / MCP / HTTP
 
 ## Harness details that matter
 
-- Harness schema v1.3 exposes `fs_patch` for multiple exact, unique SEARCH/REPLACE edits that validate before writing, plus `memory_note` and `memory_search` for durable, workspace-local project notes.
+- Harness schema v1.4 exposes `fs_patch` for multiple exact, unique SEARCH/REPLACE edits that validate before writing, plus relevant project-memory recall at run start and explicit `memory_note` / `memory_search` tools.
 - The prompt favors localized patch tools on existing files and tells the agent to inspect and recover from a failed verification command instead of repeating it unchanged.
 - The runtime blocks an immediate identical retry after a tool failure and returns a recovery instruction; changed arguments or a successful intervening tool call are still allowed.
 - Training defaults include 24 curated bootstrap examples covering the new patch, memory, and recovery behaviors. This is format supervision, not proof of a capability gain.

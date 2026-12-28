@@ -10,7 +10,7 @@ from sonec import __version__
 from sonec.core.types import ToolSpec
 
 # Bump when the canonical loop / logging / success contract changes.
-HARNESS_VERSION = "1.3.0"
+HARNESS_VERSION = "1.4.0"
 
 # Training-critical tools only (Phase 0 freeze). Meta/analyzers stay out of this set.
 CORE_TOOL_NAMES: frozenset[str] = frozenset(

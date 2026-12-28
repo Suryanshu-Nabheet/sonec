@@ -25,13 +25,17 @@ def test_thin_prompt_budget() -> None:
 
 
 def test_compaction() -> None:
-    msgs = [Message(role=Role.SYSTEM, content="sys")]
+    memory = Message(role=Role.USER, content="PROJECT MEMORY (historical): stable test command")
+    goal = Message(role=Role.USER, content="original task")
+    msgs = [Message(role=Role.SYSTEM, content="sys"), memory, goal]
     for i in range(30):
         msgs.append(Message(role=Role.USER, content=f"u{i}"))
         msgs.append(Message(role=Role.ASSISTANT, content=f"a{i}"))
     out = compact_messages(msgs, keep_recent=8)
     assert len(out) < len(msgs)
     assert any("COMPACTION" in (m.content or "") for m in out)
+    assert memory in out
+    assert goal in out
 
 
 @pytest.mark.asyncio

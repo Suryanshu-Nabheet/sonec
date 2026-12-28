@@ -85,6 +85,11 @@ async def test_runtime_can_save_and_retrieve_durable_memory(tmp_path: Path) -> N
     result = await runtime2.run("Recall the verification commands")
     tool_result = next(message for message in result.messages if message.role == Role.TOOL)
     assert "pytest" in (tool_result.content or "")
+    assert any(
+        "PROJECT MEMORY" in (message.content or "")
+        and "pytest" in (message.content or "")
+        for message in second_provider.calls[0].messages
+    )
 
 
 def test_heuristic_plan() -> None:
