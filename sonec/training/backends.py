@@ -180,9 +180,11 @@ def detect_backend(preferred: BackendName = "auto") -> BackendInfo:
     )
 
 
-def write_unsloth_dataset(mlx_dir: Path, out_path: Path) -> Path:
-    """Convert mlx chat JSONL → Unsloth/TRL messages JSONL."""
-    src = mlx_dir / "train.jsonl"
+def write_unsloth_dataset(mlx_dir: Path, out_path: Path, *, split: str = "train") -> Path:
+    """Convert one MLX chat split to Unsloth/TRL messages JSONL."""
+    if split not in {"train", "valid"}:
+        raise ValueError("split must be 'train' or 'valid'")
+    src = mlx_dir / f"{split}.jsonl"
     if not src.is_file():
         raise FileNotFoundError(f"missing {src}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -207,6 +209,7 @@ def write_axolotl_config(
     template: Path,
     out_path: Path,
     dataset_path: Path,
+    valid_dataset_path: Path | None = None,
     output_dir: Path,
     base_model: str = BASE_HF,
     max_steps: int | None = None,
@@ -219,18 +222,20 @@ def write_axolotl_config(
         raise RuntimeError(f"invalid axolotl template: {template}")
     raw["base_model"] = base_model
     raw["output_dir"] = str(output_dir)
-    raw["datasets"] = [
-        {
-            "path": str(dataset_path),
+    def dataset_config(path: Path) -> dict[str, object]:
+        return {
+            "path": str(path),
             "type": "chat_template",
             "field_messages": "messages",
-            "message_property_mappings": {
-                "role": "role",
-                "content": "content",
-            },
+            "message_property_mappings": {"role": "role", "content": "content"},
             "roles_to_train": ["assistant"],
         }
-    ]
+
+    raw["datasets"] = [dataset_config(dataset_path)]
+    if valid_dataset_path is not None:
+        raw["test_datasets"] = [dataset_config(valid_dataset_path)]
+    else:
+        raw.pop("test_datasets", None)
     if max_steps is not None and max_steps > 0:
         raw["max_steps"] = int(max_steps)
         raw.pop("num_epochs", None)
@@ -250,6 +255,12 @@ def run_unsloth_sft(
 ) -> SFTReport:
     adapter_path.mkdir(parents=True, exist_ok=True)
     dataset = write_unsloth_dataset(data_dir, adapter_path / "train_messages.jsonl")
+    valid_src = data_dir / "valid.jsonl"
+    valid_dataset = (
+        write_unsloth_dataset(data_dir, adapter_path / "valid_messages.jsonl", split="valid")
+        if valid_src.is_file() and valid_src.stat().st_size > 0
+        else None
+    )
     script = Path(__file__).with_name("unsloth_train.py")
     cmd = [
         sys.executable,
@@ -258,6 +269,7 @@ def run_unsloth_sft(
         model,
         "--data",
         str(dataset),
+        *(["--valid-data", str(valid_dataset)] if valid_dataset else []),
         "--out",
         str(adapter_path),
         "--steps",
@@ -282,7 +294,17 @@ def run_unsloth_sft(
             f"backend=unsloth steps={iters} model={model} "
             f"elapsed_s={time.perf_counter() - started:.1f} rc={proc.returncode}"
         ),
-        paths={"adapter": str(adapter_path), "log": str(log_path), "data": str(dataset)},
+        paths={
+            "adapter": str(adapter_path),
+            "log": str(log_path),
+            "data": str(dataset),
+            **({"valid_data": str(valid_dataset)} if valid_dataset else {}),
+            **(
+                {"metrics": str(adapter_path / "SONEC_TRAIN.json")}
+                if valid_dataset
+                else {}
+            ),
+        },
         backend="unsloth",
     )
 
@@ -314,10 +336,13 @@ def run_axolotl_sft(
     template = root / "configs" / "sft" / "axolotl_qlora.yml"
     if not template.is_file():
         return SFTReport("sft", False, f"missing {template}", {}, backend="axolotl")
+    valid_chat = data_dir / "valid.jsonl"
+    valid_chat = valid_chat if valid_chat.is_file() and valid_chat.stat().st_size > 0 else None
     cfg = write_axolotl_config(
         template=template,
         out_path=adapter_path / "axolotl_run.yml",
         dataset_path=chat.resolve(),
+        valid_dataset_path=valid_chat.resolve() if valid_chat else None,
         output_dir=adapter_path.resolve(),
         base_model=model,
         max_steps=iters,
@@ -344,7 +369,12 @@ def run_axolotl_sft(
             f"backend=axolotl steps={iters} model={model} "
             f"elapsed_s={time.perf_counter() - started:.1f} rc={proc.returncode}"
         ),
-        paths={"adapter": str(adapter_path), "log": str(log_path), "config": str(cfg)},
+        paths={
+            "adapter": str(adapter_path),
+            "log": str(log_path),
+            "config": str(cfg),
+            **({"valid_data": str(valid_chat)} if valid_chat else {}),
+        },
         backend="axolotl",
     )
 
@@ -360,6 +390,12 @@ def run_cpu_sft(
 ) -> SFTReport:
     adapter_path.mkdir(parents=True, exist_ok=True)
     dataset = write_unsloth_dataset(data_dir, adapter_path / "train_messages.jsonl")
+    valid_src = data_dir / "valid.jsonl"
+    valid_dataset = (
+        write_unsloth_dataset(data_dir, adapter_path / "valid_messages.jsonl", split="valid")
+        if valid_src.is_file() and valid_src.stat().st_size > 0
+        else None
+    )
     script = Path(__file__).with_name("cpu_train.py")
     cmd = [
         sys.executable,
@@ -368,6 +404,7 @@ def run_cpu_sft(
         model,
         "--data",
         str(dataset),
+        *(["--valid-data", str(valid_dataset)] if valid_dataset else []),
         "--out",
         str(adapter_path),
         "--steps",
@@ -392,7 +429,17 @@ def run_cpu_sft(
             f"backend=cpu steps={iters} model={model} "
             f"elapsed_s={time.perf_counter() - started:.1f} rc={proc.returncode}"
         ),
-        paths={"adapter": str(adapter_path), "log": str(log_path), "data": str(dataset)},
+        paths={
+            "adapter": str(adapter_path),
+            "log": str(log_path),
+            "data": str(dataset),
+            **({"valid_data": str(valid_dataset)} if valid_dataset else {}),
+            **(
+                {"metrics": str(adapter_path / "SONEC_TRAIN.json")}
+                if valid_dataset
+                else {}
+            ),
+        },
         backend="cpu",
     )
 
