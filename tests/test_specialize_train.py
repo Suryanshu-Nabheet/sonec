@@ -164,3 +164,21 @@ def test_prepare_fuel_accepts_repository_task_suite(tmp_path: Path, monkeypatch)
     assert metadata["suite"] == str(suite)
     assert len(metadata["suite_sha256"]) == 64
     assert metadata["tasks"] == 1
+
+
+def test_run_train_step_can_skip_rl_for_corpus_sft(tmp_path: Path) -> None:
+    from sonec.training.specialize import run_train_step
+
+    corpus = tmp_path / "patch-corpus"
+    corpus.mkdir()
+    (corpus / "train.jsonl").write_text('{"messages": []}\n')
+    reports = run_train_step(
+        root=tmp_path,
+        corpus_dir=corpus,
+        backend="cpu",
+        skip_sft=True,
+        skip_rl=True,
+    )
+    rl = next(report for report in reports if report.phase == "rl_rejection")
+    assert rl.ok
+    assert rl.detail == "skipped by request"

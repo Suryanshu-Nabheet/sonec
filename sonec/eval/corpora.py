@@ -29,8 +29,10 @@ DEFAULT_CORPORA: list[dict[str, Any]] = [
     {
         "id": "openai-codex",
         "url": "https://github.com/openai/codex.git",
-        "ref": "main",
+        "ref": "8eb11e410dab255ba2cb9ab4545b73e4805a3e1a",
         "depth": 1,
+        "license_spdx": "Apache-2.0",
+        "license_path": "LICENSE",
         "notes": "OpenAI Codex CLI — agent CLI patterns",
     },
     {

@@ -1361,6 +1361,7 @@ def run_train_step(
     rollout_group: int = 8,
     rl_group: int = 4,
     rl_limit: int = 16,
+    skip_rl: bool = False,
     skip_sft: bool = False,
     skip_fuel: bool = False,
     live_fuel: bool = True,
@@ -1506,23 +1507,27 @@ def run_train_step(
     else:
         reports.append(TrainReport("sft", True, "skipped", {}))
 
-    reports.append(
-        run_rl_rejection_round(
-            out_dir=art / "rl",
-            group_size=rl_group,
-            limit=rl_limit,
-            live=live_rl,
-            model=inference_model,
-            task_suite=task_suite,
-            snapshot_root=snapshot_root,
+    if skip_rl:
+        reports.append(TrainReport("rl_rejection", True, "skipped by request", {}))
+    else:
+        reports.append(
+            run_rl_rejection_round(
+                out_dir=art / "rl",
+                group_size=rl_group,
+                limit=rl_limit,
+                live=live_rl,
+                model=inference_model,
+                task_suite=task_suite,
+                snapshot_root=snapshot_root,
+            )
         )
-    )
 
     fuel_rollouts = art / "fuel" / "rollouts.jsonl"
     rl_rollouts = art / "rl" / "rollouts" / "rollouts.jsonl"
     winners_path = art / "rl" / "winners.jsonl"
     if (
         not skip_sft
+        and not skip_rl
         and info.available
         and corpus_dir is None
         and winners_path.is_file()
@@ -1590,6 +1595,15 @@ def run_train_step(
         report_tasks = EvalHarness.load_tasks(task_suite)
         snapshots_used = any(task.seed_snapshot for task in report_tasks)
         snapshot_revision_data = _snapshot_provenance(report_tasks, snapshot_root)
+    rl_source = (
+        "skipped"
+        if skip_rl
+        else (
+            "live_model_rejection_rollouts_on_synthetic_trainbench"
+            if live_rl
+            else "mock_oracle_rejection_rollouts_on_synthetic_trainbench"
+        )
+    )
 
     _write_json(
         art / "TRAIN_REPORT.json",
@@ -1610,11 +1624,7 @@ def run_train_step(
                     if live_fuel
                     else "mock_oracle_rollouts_on_synthetic_trainbench"
                 ),
-                "rl": (
-                    "live_model_rejection_rollouts_on_synthetic_trainbench"
-                    if live_rl
-                    else "mock_oracle_rejection_rollouts_on_synthetic_trainbench"
-                ),
+                "rl": rl_source,
                 "repository_snapshots_used": snapshots_used,
                 "repository_snapshots": snapshot_revision_data,
                 "task_suite": str(task_suite.resolve()) if task_suite else None,

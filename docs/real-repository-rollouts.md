@@ -9,6 +9,47 @@ The configured VS Code extension samples source is pinned to commit
 checked as MIT; `corpora --sync` records the resolved commit, origin, clean
 state, and license check in `corpora/sync_status.json`.
 
+## Patch SFT from repository history
+
+For repos with useful commit messages, `mine-history` exports bounded source
+diffs as patch-only SFT. It requires a clean repository and an explicit license
+whose top-level license text matches a supported marker. It excludes merges,
+generated/vendor paths, oversized patches, and non-source-only commits. A
+shallow checkout must first fetch history:
+
+```bash
+git -C corpora/vscode-extension-samples fetch --unshallow origin main
+sonec mine-history \
+  --repo corpora/vscode-extension-samples \
+  --license-spdx MIT \
+  --limit 2000 \
+  --out artifacts/train/vscode_patch_sft
+sonec mine-history \
+  --repo corpora/openai-codex \
+  --license-spdx Apache-2.0 \
+  --limit 500 \
+  --out artifacts/train/openai_codex_patch_sft
+sonec combine-patch-sft \
+  --input artifacts/train/vscode_patch_sft \
+  --input artifacts/train/openai_codex_patch_sft \
+  --out artifacts/train/open_source_patch_sft
+```
+
+Each mined corpus is marked `git_commit_patch_sft`, `graded=false`, and
+`tool_trajectory=false`; the combined summary records the same patch-only
+provenance and preserves each license. These examples can contribute edit-pattern
+SFT; they are not a replacement for repository tasks with deterministic graders
+or model-generated rollouts for RL. To train only on the combined patch corpus,
+pass it through `--corpus` and use `--skip-rl` so unrelated TrainBench rejection
+rollouts are not added:
+
+```bash
+sonec train --step \
+  --corpus artifacts/train/open_source_patch_sft \
+  --gold-n 0 --skip-rl \
+  --backend mlx
+```
+
 Each task can set `seed_snapshot` to a path relative to `--snapshot-root`:
 
 ```json

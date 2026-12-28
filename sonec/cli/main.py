@@ -579,6 +579,54 @@ def corpora_cmd(
             console.print(f"  error: {row['error']}")
 
 
+@app.command("mine-history")
+def mine_history_cmd(
+    repo: Path = typer.Option(Path("."), "--repo", exists=True, file_okay=False),
+    out: Path = typer.Option(Path("artifacts/train/git_history"), "--out"),
+    license_spdx: str = typer.Option(..., "--license-spdx"),
+    limit: int = typer.Option(2000, "--limit", min=1),
+    max_patch_bytes: int = typer.Option(40000, "--max-patch-bytes", min=1000),
+) -> None:
+    """Create license-verified patch SFT from real Git history (not RL rollouts)."""
+    from sonec.training.git_history import mine_git_history
+
+    try:
+        summary = mine_git_history(
+            repo,
+            out,
+            license_spdx=license_spdx,
+            limit=limit,
+            max_patch_bytes=max_patch_bytes,
+        )
+    except ValueError as exc:
+        console.print(f"[red]history mining refused:[/] {exc}")
+        raise typer.Exit(code=2) from exc
+    console.print(
+        f"patch_sft_examples={summary['examples']} "
+        + f"scanned={summary['source_commits_scanned']} -> {out}"
+    )
+    console.print("These are ungraded commit patches; they are not RL trajectories.")
+
+
+@app.command("combine-patch-sft")
+def combine_patch_sft_cmd(
+    inputs: list[Path] = typer.Option(..., "--input", exists=True, file_okay=False),
+    out: Path = typer.Option(Path("artifacts/train/open_source_patch_sft"), "--out"),
+) -> None:
+    """Combine verified patch-SFT corpora and preserve each source license."""
+    from sonec.training.git_history import combine_patch_corpora
+
+    try:
+        summary = combine_patch_corpora(inputs, out)
+    except ValueError as exc:
+        console.print(f"[red]corpus merge refused:[/] {exc}")
+        raise typer.Exit(code=2) from exc
+    console.print(
+        f"examples={summary['examples']} train={summary['train_examples']} "
+        f"valid={summary['valid_examples']} -> {out}"
+    )
+
+
 @app.command("compare")
 def compare_cmd(
     suite: Path = typer.Option(
@@ -870,6 +918,7 @@ def train_cmd(
         help="Live model fuel, or oracle graded trajectories (structured tool_calls)",
     ),
     live_rl: bool = typer.Option(True, "--live-rl/--mock-rl", help="Live or oracle rejection RL"),
+    skip_rl: bool = typer.Option(False, "--skip-rl", help="Skip rejection sampling for SFT-only runs"),
     reset: bool = typer.Option(False, "--reset", help="Wipe artifacts/train before step"),
     mlx_model: str = typer.Option(
         "mlx-community/Qwen3.5-2B-4bit",
@@ -934,6 +983,7 @@ def train_cmd(
             rollout_group=rollout_group,
             rl_group=rl_group,
             rl_limit=rl_limit,
+            skip_rl=skip_rl,
             task_suite=task_suite,
             snapshot_root=snapshot_root,
         )
