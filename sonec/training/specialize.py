@@ -9,6 +9,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -1331,7 +1332,7 @@ def run_mlx_sft(
 ) -> TrainReport:
     adapter_path.mkdir(parents=True, exist_ok=True)
     cmd = [
-        "python",
+        sys.executable,
         "-m",
         "mlx_lm",
         "lora",

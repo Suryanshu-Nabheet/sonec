@@ -237,3 +237,28 @@ def test_external_corpus_provenance_rejects_malformed_rows(tmp_path: Path) -> No
 
     with pytest.raises(ValueError, match="missing or duplicate example id"):
         _external_corpus_provenance(corpus)
+
+
+def test_mlx_sft_uses_active_python_interpreter(tmp_path: Path, monkeypatch) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    import sonec.training.specialize as specialize
+
+    seen: dict[str, object] = {}
+
+    def fake_run(command, **kwargs):
+        seen["command"] = command
+        adapter = Path(command[command.index("--adapter-path") + 1])
+        (adapter / "adapters.safetensors").write_bytes(b"weights")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(specialize.subprocess, "run", fake_run)
+    report = specialize.run_mlx_sft(
+        data_dir=tmp_path / "data",
+        adapter_path=tmp_path / "adapter",
+        model="test-model",
+    )
+
+    assert seen["command"][0] == sys.executable
+    assert report.ok
