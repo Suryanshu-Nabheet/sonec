@@ -73,3 +73,25 @@ async def test_runtime_reuse_scopes_events_and_closes_each_run_log(tmp_path: Pat
     logs = sorted((tmp_path / "trajectories").glob("*.jsonl"))
     assert len(logs) == 2
     assert all('"type": "run_end"' in path.read_text(encoding="utf-8") for path in logs)
+
+
+@pytest.mark.asyncio
+async def test_runtime_blocks_immediate_retry_of_same_failed_tool_call() -> None:
+    repeated_call = lambda call_id: ToolCall(  # noqa: E731
+        id=call_id,
+        name="not_registered",
+        arguments={"path": "missing.py"},
+    )
+    provider = MockProvider(
+        [
+            Message(role=Role.ASSISTANT, tool_calls=[repeated_call("first")]),
+            Message(role=Role.ASSISTANT, tool_calls=[repeated_call("second")]),
+            Message(role=Role.ASSISTANT, content="I inspected the error and stopped retrying."),
+        ]
+    )
+    runtime = AgentRuntime(provider, ToolRegistry(), log_dir=None)
+    result = await runtime.run("Use the unavailable tool")
+    tool_results = [message for message in result.messages if message.role == Role.TOOL]
+    assert len(tool_results) == 2
+    assert "Unknown tool" in (tool_results[0].content or "")
+    assert "Repeated unchanged tool call blocked" in (tool_results[1].content or "")

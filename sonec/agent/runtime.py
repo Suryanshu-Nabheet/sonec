@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -131,6 +132,7 @@ class AgentRuntime:
         final_message = ""
         iterations = 0
         total_usage: dict[str, int] = {}
+        last_failed_call: tuple[str, str] | None = None
 
         try:
             for iteration in range(1, self.max_iterations + 1):
@@ -187,6 +189,10 @@ class AgentRuntime:
                     break
 
                 for call in assistant.tool_calls:
+                    call_signature = (
+                        call.name,
+                        json.dumps(call.arguments, sort_keys=True, ensure_ascii=False),
+                    )
                     self._emit(
                         AgentEventKind.TOOL_CALL,
                         call.name,
@@ -194,11 +200,23 @@ class AgentRuntime:
                         arguments=call.arguments,
                         tool_call_id=call.id,
                     )
-                    result_tool: ToolResult = await self.tools.execute(
-                        tool_call_id=call.id,
-                        name=call.name,
-                        arguments=call.arguments,
-                    )
+                    if call_signature == last_failed_call:
+                        result_tool = ToolResult(
+                            tool_call_id=call.id,
+                            name=call.name,
+                            content=(
+                                "Repeated unchanged tool call blocked after the same call failed. "
+                                "Inspect the prior error and retry with corrected arguments or a different tool."
+                            ),
+                            ok=False,
+                        )
+                    else:
+                        result_tool = await self.tools.execute(
+                            tool_call_id=call.id,
+                            name=call.name,
+                            arguments=call.arguments,
+                        )
+                    last_failed_call = call_signature if not result_tool.ok else None
                     tool_message = Message(
                         role=Role.TOOL,
                         content=result_tool.content,

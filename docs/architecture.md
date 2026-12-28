@@ -26,8 +26,9 @@ CLI / MCP / HTTP
 
 ## Harness details that matter
 
-- Harness schema v1.2 exposes `fs_patch` for multiple exact, unique SEARCH/REPLACE edits that validate before writing, plus `memory_note` and `memory_search` for durable, workspace-local project notes.
+- Harness schema v1.3 exposes `fs_patch` for multiple exact, unique SEARCH/REPLACE edits that validate before writing, plus `memory_note` and `memory_search` for durable, workspace-local project notes.
 - The prompt favors localized patch tools on existing files and tells the agent to inspect and recover from a failed verification command instead of repeating it unchanged.
+- The runtime blocks an immediate identical retry after a tool failure and returns a recovery instruction; changed arguments or a successful intervening tool call are still allowed.
 - Training defaults include 24 curated bootstrap examples covering the new patch, memory, and recovery behaviors. This is format supervision, not proof of a capability gain.
 - SFT and GRPO-lite train/validation assignment is stable by normalized task key, keeping repeated rollouts and duplicate prompts on one side; validation examples are exported separately.
 - MLX, Unsloth, Axolotl, and CPU PEFT consume the held-out split for validation; PEFT target modules are selected from the model's actual projection names so hybrid Gated DeltaNet layers can be included when present.
