@@ -95,3 +95,42 @@ async def test_runtime_blocks_immediate_retry_of_same_failed_tool_call() -> None
     assert len(tool_results) == 2
     assert "Unknown tool" in (tool_results[0].content or "")
     assert "Repeated unchanged tool call blocked" in (tool_results[1].content or "")
+
+
+@pytest.mark.asyncio
+async def test_runtime_nudges_after_extended_read_only_exploration(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("# Project\n", encoding="utf-8")
+    responses = [
+        Message(
+            role=Role.ASSISTANT,
+            tool_calls=[
+                ToolCall(
+                    id=f"read-{index}",
+                    name="fs_read",
+                    arguments={"path": "README.md"},
+                )
+            ],
+        )
+        for index in range(12)
+    ]
+    responses.append(Message(role=Role.ASSISTANT, content="The project title is Project."))
+    provider = MockProvider(responses)
+    settings = load_settings(workspace=tmp_path, provider="mock", max_iterations=20)
+    agent, *_ = build_agent(settings=settings, provider=provider, persist_memory=False)
+
+    result = await agent.run("Read the README and report its title.")
+
+    nudges = [
+        message
+        for message in result.messages
+        if message.role == Role.USER and "Progress check:" in (message.content or "")
+    ]
+    assert result.completed
+    assert len(nudges) == 1
+    assert "read-only tool calls without editing" in (nudges[0].content or "")
+    warning = next(
+        event
+        for event in result.events
+        if event.message == "agent is exploring without making an edit"
+    )
+    assert warning.payload["explore_calls_without_edit"] == 12

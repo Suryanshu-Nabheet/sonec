@@ -65,6 +65,12 @@ suite as the RL source. The checked-in suite is a small two-task bootstrap on
 the pinned FastAPI snapshot; expand it with independently graded tasks across
 repositories before treating it as a broad coding curriculum.
 
+The shared agent runtime now emits a logged progress nudge after 12 read-only
+tool calls without a successful file edit. It asks the model to make a focused
+change and verify it, while explicitly preserving read-only tasks. Further
+nudges arrive every 12 additional exploration calls; this is a prompt-level
+recovery signal, not a hard cutoff or a guarantee the model will stop looping.
+
 When a corpus is reused, `TRAIN_REPORT.json` records its train/validation
 SHA-256 values and embedded license manifest, tying the adapter report to the
 exact data files used for the run.

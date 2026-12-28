@@ -36,6 +36,24 @@ PHASE_HINTS: list[str] = [
     "Verify with commands/tests before finishing. Evidence required.",
 ]
 
+EXPLORE_TOOLS = frozenset(
+    {
+        "fs_list",
+        "fs_read",
+        "fs_search",
+        "git_status",
+        "git_diff",
+        "git_log",
+        "git_branch",
+        "index_build",
+        "index_search",
+        "index_symbols",
+        "memory_search",
+    }
+)
+PROGRESS_TOOLS = frozenset({"fs_write", "fs_edit", "fs_patch"})
+EXPLORE_NUDGE_INTERVAL = 12
+
 
 class AgentRuntime:
     """Frozen production harness loop (Phase 0).
@@ -164,6 +182,8 @@ class AgentRuntime:
         iterations = 0
         total_usage: dict[str, int] = {}
         last_failed_call: tuple[str, str] | None = None
+        explore_calls_without_edit = 0
+        next_explore_nudge = EXPLORE_NUDGE_INTERVAL
 
         try:
             for iteration in range(1, self.max_iterations + 1):
@@ -265,6 +285,33 @@ class AgentRuntime:
                         ok=result_tool.ok,
                         tool_call_id=result_tool.tool_call_id or call.id,
                     )
+                    if call.name in PROGRESS_TOOLS and result_tool.ok:
+                        explore_calls_without_edit = 0
+                        next_explore_nudge = EXPLORE_NUDGE_INTERVAL
+                    elif call.name in EXPLORE_TOOLS:
+                        explore_calls_without_edit += 1
+
+                if explore_calls_without_edit >= next_explore_nudge:
+                    progress_message = Message(
+                        role=Role.USER,
+                        content=(
+                            "Progress check: you have made "
+                            f"{explore_calls_without_edit} read-only tool calls without editing. "
+                            "Stop broad exploration and use the evidence gathered to make the "
+                            "smallest targeted change, then run the focused check. If the task "
+                            "is read-only, finish with the requested findings without editing."
+                        ),
+                    )
+                    messages.append(progress_message)
+                    self.memory.add_message(progress_message)
+                    if logger:
+                        logger.log_message(progress_message)
+                    self._emit(
+                        AgentEventKind.WARNING,
+                        "agent is exploring without making an edit",
+                        explore_calls_without_edit=explore_calls_without_edit,
+                    )
+                    next_explore_nudge += EXPLORE_NUDGE_INTERVAL
             else:
                 final_message = "Stopped: reached max iterations."
                 result = AgentRunResult(
