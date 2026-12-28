@@ -262,3 +262,86 @@ def test_mlx_sft_uses_active_python_interpreter(tmp_path: Path, monkeypatch) -> 
 
     assert seen["command"][0] == sys.executable
     assert report.ok
+
+
+def test_external_patch_corpus_is_combined_with_repository_rl_winners(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+
+    import sonec.training.backends as backends
+    import sonec.training.specialize as specialize
+    import sonec.training.weights as weights
+
+    corpus = tmp_path / "patch-corpus"
+    corpus.mkdir()
+    (corpus / "train.jsonl").write_text(
+        '{"messages":[{"role":"assistant","content":"external patch"}]}\n'
+    )
+    suite = tmp_path / "repo_tasks.json"
+    suite.write_text('{"tasks":[{"id":"repo-task","name":"repo","prompt":"fix it"}]}')
+    adapter = tmp_path / "adapter"
+    run_data_dirs: list[Path] = []
+
+    monkeypatch.setattr(
+        backends,
+        "detect_backend",
+        lambda _: SimpleNamespace(
+            name="mlx", available=True, detail="ready", adapter_dir=adapter
+        ),
+    )
+
+    def fake_sft(*, data_dir, **kwargs):
+        run_data_dirs.append(data_dir)
+        return SimpleNamespace(ok=True, detail="trained", paths={})
+
+    monkeypatch.setattr(backends, "run_sft", fake_sft)
+
+    def fake_rl(*, out_dir, **kwargs):
+        (out_dir / "rollouts").mkdir(parents=True)
+        (out_dir / "rollouts" / "rollouts.jsonl").write_text('{"id":"winner"}\n')
+        (out_dir / "winners.jsonl").write_text('{"id":"winner"}\n')
+        return specialize.TrainReport("rl_rejection", True, "winners=1/1 groups", {})
+
+    monkeypatch.setattr(specialize, "run_rl_rejection_round", fake_rl)
+
+    def fake_assemble(*, out_dir, **kwargs):
+        mlx_dir = out_dir / "mlx_data"
+        mlx_dir.mkdir(parents=True, exist_ok=True)
+        train = mlx_dir / "train.jsonl"
+        valid = mlx_dir / "valid.jsonl"
+        train.write_text(
+            '{"messages":[{"role":"assistant","content":"verified rollout"}]}\n'
+        )
+        valid.write_text('{"messages":[{"role":"assistant","content":"holdout"}]}\n')
+        return {"mlx_dir": mlx_dir, "mlx_train": train}
+
+    monkeypatch.setattr(specialize, "assemble_sft_corpus", fake_assemble)
+    monkeypatch.setattr(
+        weights,
+        "weight_status",
+        lambda _: SimpleNamespace(ready=True, detail="adapter ready"),
+    )
+    monkeypatch.setattr(weights, "write_product_manifest", lambda **_: tmp_path / "PRODUCT.json")
+    monkeypatch.setattr(
+        specialize, "write_product_modelfile", lambda **_: tmp_path / "Modelfile"
+    )
+
+    reports = specialize.run_train_step(
+        root=tmp_path,
+        corpus_dir=corpus,
+        backend="mlx",
+        sft_iters=30,
+        gold_n=0,
+        live_rl=True,
+        task_suite=suite,
+    )
+
+    assert run_data_dirs[0] == corpus
+    assert run_data_dirs[1].name == "combined_mlx_data"
+    combined_train = (run_data_dirs[1] / "train.jsonl").read_text()
+    assert "external patch" in combined_train
+    assert "verified rollout" in combined_train
+    report = json.loads((tmp_path / "artifacts" / "train" / "TRAIN_REPORT.json").read_text())
+    assert report["training_data"]["rl"] == "live_model_rejection_rollouts_on_repository_task_suite"
+    assert next(r for r in reports if r.phase == "rft_sft").ok

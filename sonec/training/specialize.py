@@ -1662,28 +1662,48 @@ def run_train_step(
         not skip_sft
         and not skip_rl
         and info.available
-        and corpus_dir is None
         and winners_path.is_file()
         and winners_path.stat().st_size > 0
-        and fuel_rollouts.is_file()
+        and (corpus_dir is not None or fuel_rollouts.is_file())
     ):
         combined = art / "sft_corpus_rft" / "combined_rollouts.jsonl"
-        sources = [p for p in (fuel_rollouts, rl_rollouts) if p.is_file()]
+        sources = [
+            path
+            for path in (fuel_rollouts if corpus_dir is None else None, rl_rollouts)
+            if path is not None and path.is_file()
+        ]
         n_lines = _concat_jsonl(sources, combined)
         if n_lines > 0:
             try:
                 rft_paths = assemble_sft_corpus(
                     rollouts_jsonl=combined,
                     out_dir=art / "sft_corpus_rft",
-                    gold_n=max(gold_n, 64),
+                    gold_n=0 if corpus_dir is not None else max(gold_n, 64),
                 )
                 rft_iters = max(80, sft_iters // 3)
                 if info.name == "cpu":
                     # Keep zero-GPU RFT short — proof of pipeline, not product scale.
                     rft_iters = max(10, min(40, sft_iters))
+                rft_data_dir = Path(rft_paths["mlx_dir"])
+                if corpus_dir is not None:
+                    external_train = Path(paths["mlx_train"])
+                    external_valid = external_train.with_name("valid.jsonl")
+                    rft_train = Path(rft_paths["mlx_train"])
+                    rft_valid = rft_data_dir / "valid.jsonl"
+                    combined_data_dir = art / "sft_corpus_rft" / "combined_mlx_data"
+                    _concat_jsonl(
+                        [external_train, rft_train], combined_data_dir / "train.jsonl"
+                    )
+                    valid_sources = [
+                        path
+                        for path in (external_valid, rft_valid)
+                        if path.is_file() and path.stat().st_size > 0
+                    ]
+                    _concat_jsonl(valid_sources, combined_data_dir / "valid.jsonl")
+                    rft_data_dir = combined_data_dir
                 rft = run_sft(
                     backend=info.name,  # type: ignore[arg-type]
-                    data_dir=Path(rft_paths["mlx_dir"]),
+                    data_dir=rft_data_dir,
                     adapter_path=adapter,
                     model=sft_model,
                     iters=rft_iters,
@@ -1693,8 +1713,15 @@ def run_train_step(
                     TrainReport(
                         phase="rft_sft",
                         ok=rft.ok,
-                        detail=f"{rft.detail}; combined_lines={n_lines}",
-                        paths={**rft.paths, "combined": str(combined)},
+                        detail=(
+                            f"{rft.detail}; rollout_lines={n_lines}; "
+                            f"external_corpus_included={corpus_dir is not None}"
+                        ),
+                        paths={
+                            **rft.paths,
+                            "combined_rollouts": str(combined),
+                            "data_dir": str(rft_data_dir),
+                        },
                     )
                 )
             except Exception as exc:  # noqa: BLE001
@@ -1728,15 +1755,20 @@ def run_train_step(
         report_tasks = EvalHarness.load_tasks(task_suite)
         snapshots_used = any(task.seed_snapshot for task in report_tasks)
         snapshot_revision_data = _snapshot_provenance(report_tasks, snapshot_root)
-    rl_source = (
-        "skipped"
-        if skip_rl
-        else (
+    if skip_rl:
+        rl_source = "skipped"
+    elif task_suite:
+        rl_source = (
+            "live_model_rejection_rollouts_on_repository_task_suite"
+            if live_rl
+            else "mock_oracle_rejection_rollouts_on_repository_task_suite"
+        )
+    else:
+        rl_source = (
             "live_model_rejection_rollouts_on_synthetic_trainbench"
             if live_rl
             else "mock_oracle_rejection_rollouts_on_synthetic_trainbench"
         )
-    )
 
     _write_json(
         art / "TRAIN_REPORT.json",

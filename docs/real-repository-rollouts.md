@@ -50,6 +50,23 @@ sonec train --step \
   --backend mlx
 ```
 
+To continue from patch SFT with graded live repository rollouts, add a task
+suite and snapshot root and leave rejection sampling enabled. The configured
+local model endpoint must be running for live rollouts:
+
+```bash
+sonec train --step \
+  --backend mlx \
+  --corpus artifacts/train/open_source_patch_sft \
+  --task-suite examples/my_repo_tasks.json \
+  --snapshot-root corpora \
+  --gold-n 0 --live-rl
+```
+
+Passing rejection winners are converted to tool-call SFT and trained in a
+second pass together with the original patch corpus. `TRAIN_REPORT.json` records
+that repository task suite as the RL source.
+
 When a corpus is reused, `TRAIN_REPORT.json` records its train/validation
 SHA-256 values and embedded license manifest, tying the adapter report to the
 exact data files used for the run.
