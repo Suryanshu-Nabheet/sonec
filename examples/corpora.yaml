@@ -3,8 +3,10 @@ root: corpora
 repos:
   - id: vscode-extension-samples
     url: https://github.com/microsoft/vscode-extension-samples.git
-    ref: main
+    ref: ea85cf9019d7d777b666445e6988a712096e0cd9
     depth: 1
+    license_spdx: MIT
+    license_path: LICENSE
     notes: Official VS Code extension samples — IDE agent surface
   - id: openai-codex
     url: https://github.com/openai/codex.git

@@ -4,6 +4,11 @@
 now use those snapshots as rollout workspaces instead of copying miniature
 `seed_files` into an empty directory.
 
+The configured VS Code extension samples source is pinned to commit
+`ea85cf9019d7d777b666445e6988a712096e0cd9`. Its top-level `LICENSE` was
+checked as MIT; `corpora --sync` records the resolved commit, origin, clean
+state, and license check in `corpora/sync_status.json`.
+
 Each task can set `seed_snapshot` to a path relative to `--snapshot-root`:
 
 ```json

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from sonec.core.config import load_settings
-from sonec.eval.corpora import DEFAULT_CORPORA, write_default_yaml
+from sonec.eval.corpora import DEFAULT_CORPORA, CorpusRepo, sync_repo, write_default_yaml
 from sonec.eval.worldbench import build_worldbench_tasks, write_worldbench
 from sonec.ide.mcp_server import TOOLS
 from sonec.training.export import export_from_rollouts
@@ -31,6 +32,40 @@ def test_corpora_yaml(tmp_path: Path) -> None:
     path = write_default_yaml(tmp_path / "corpora.yaml")
     assert path.exists()
     assert any(r["id"] == "vscode-extension-samples" for r in DEFAULT_CORPORA)
+
+
+def test_corpora_sync_pins_commit_and_checks_license(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    subprocess.run(["git", "init", "-q", str(source)], check=True)
+    subprocess.run(["git", "-C", str(source), "config", "user.name", "Test"], check=True)
+    subprocess.run(
+        ["git", "-C", str(source), "config", "user.email", "test@example.com"], check=True
+    )
+    (source / "LICENSE").write_text("MIT License\nPermission granted.\n")
+    subprocess.run(["git", "-C", str(source), "add", "LICENSE"], check=True)
+    subprocess.run(["git", "-C", str(source), "commit", "-qm", "initial"], check=True)
+    commit = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    result = sync_repo(
+        CorpusRepo(
+            id="sample",
+            url=str(source),
+            ref=commit,
+            license_spdx="MIT",
+        ),
+        tmp_path / "dest",
+    )
+    assert result["status"] == "cloned"
+    assert result["git_commit"] == commit
+    assert result["license_verified"] is True
+    assert result["origin"] == str(source)
+    assert result["working_tree_clean"] is True
 
 
 def test_local_settings_defaults() -> None:

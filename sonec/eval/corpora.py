@@ -8,6 +8,7 @@ Full giant trees stay optional via YAML overrides.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -19,8 +20,10 @@ DEFAULT_CORPORA: list[dict[str, Any]] = [
     {
         "id": "vscode-extension-samples",
         "url": "https://github.com/microsoft/vscode-extension-samples.git",
-        "ref": "main",
+        "ref": "ea85cf9019d7d777b666445e6988a712096e0cd9",
         "depth": 1,
+        "license_spdx": "MIT",
+        "license_path": "LICENSE",
         "notes": "Official VS Code extension samples — IDE agent surface",
     },
     {
@@ -47,6 +50,8 @@ class CorpusRepo(BaseModel):
     url: str
     ref: str = "main"
     depth: int = 1
+    license_spdx: str | None = None
+    license_path: str = "LICENSE"
     sparse: list[str] = Field(default_factory=list)
     notes: str = ""
     optional: bool = False
@@ -90,6 +95,53 @@ def _run(cmd: list[str], *, cwd: Path | None = None) -> None:
     subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True)
 
 
+def _sync_metadata(repo: CorpusRepo, dest: Path, status: str) -> dict[str, Any]:
+    revision = subprocess.run(
+        ["git", "-C", str(dest), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    license_file = (dest / repo.license_path).resolve()
+    try:
+        license_file.relative_to(dest.resolve())
+    except ValueError:
+        license_file = dest / "__invalid_license_path__"
+    license_text = license_file.read_text(encoding="utf-8", errors="replace") if license_file.is_file() else ""
+    license_verified: bool | None = None
+    if repo.license_spdx:
+        markers = {"MIT": "MIT License", "Apache-2.0": "Apache License"}
+        marker = markers.get(repo.license_spdx)
+        license_verified = bool(marker and marker in license_text[:512])
+    origin = subprocess.run(
+        ["git", "-C", str(dest), "remote", "get-url", "origin"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    cleanliness = subprocess.run(
+        ["git", "-C", str(dest), "status", "--porcelain", "--untracked-files=all"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return {
+        "id": repo.id,
+        "status": status if license_verified is not False else "license_mismatch",
+        "path": str(dest),
+        "git_commit": revision.stdout.strip() if revision.returncode == 0 else None,
+        "origin": origin.stdout.strip() if origin.returncode == 0 else None,
+        "working_tree_clean": (
+            cleanliness.returncode == 0 and not cleanliness.stdout.strip()
+            if revision.returncode == 0
+            else None
+        ),
+        "license_spdx_expected": repo.license_spdx,
+        "license_path": repo.license_path if license_file.is_file() else None,
+        "license_verified": license_verified,
+    }
+
+
 def sync_repo(repo: CorpusRepo, dest: Path, *, include_optional: bool = False) -> dict[str, Any]:
     if repo.optional and not include_optional:
         return {"id": repo.id, "status": "skipped_optional", "path": str(dest)}
@@ -97,8 +149,8 @@ def sync_repo(repo: CorpusRepo, dest: Path, *, include_optional: bool = False) -
     if dest.exists() and (dest / ".git").exists():
         try:
             _run(["git", "fetch", "--depth", str(repo.depth), "origin", repo.ref], cwd=dest)
-            _run(["git", "checkout", "FETCH_HEAD"], cwd=dest)
-            return {"id": repo.id, "status": "updated", "path": str(dest)}
+            _run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=dest)
+            return _sync_metadata(repo, dest, "updated")
         except subprocess.CalledProcessError as exc:
             return {
                 "id": repo.id,
@@ -107,34 +159,45 @@ def sync_repo(repo: CorpusRepo, dest: Path, *, include_optional: bool = False) -
                 "error": (exc.stderr or str(exc))[:500],
             }
     try:
-        cmd = [
-            "git",
-            "clone",
-            "--depth",
-            str(repo.depth),
-            "--branch",
-            repo.ref,
-            repo.url,
-            str(dest),
-        ]
-        if repo.sparse:
+        pinned = bool(re.fullmatch(r"[0-9a-fA-F]{40}", repo.ref))
+        if pinned:
+            clone_args = ["git", "clone", "--depth", str(repo.depth), "--no-checkout"]
+            if repo.sparse:
+                clone_args.extend(["--filter=blob:none", "--sparse"])
+            _run([*clone_args, repo.url, str(dest)])
+            _run(["git", "fetch", "--depth", str(repo.depth), "origin", repo.ref], cwd=dest)
+            _run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=dest)
+            if repo.sparse:
+                _run(["git", "sparse-checkout", "set", *repo.sparse], cwd=dest)
+        else:
             cmd = [
                 "git",
                 "clone",
                 "--depth",
                 str(repo.depth),
-                "--filter=blob:none",
-                "--sparse",
                 "--branch",
                 repo.ref,
                 repo.url,
                 str(dest),
             ]
-            _run(cmd)
-            _run(["git", "sparse-checkout", "set", *repo.sparse], cwd=dest)
-        else:
-            _run(cmd)
-        return {"id": repo.id, "status": "cloned", "path": str(dest)}
+            if repo.sparse:
+                cmd = [
+                    "git",
+                    "clone",
+                    "--depth",
+                    str(repo.depth),
+                    "--filter=blob:none",
+                    "--sparse",
+                    "--branch",
+                    repo.ref,
+                    repo.url,
+                    str(dest),
+                ]
+                _run(cmd)
+                _run(["git", "sparse-checkout", "set", *repo.sparse], cwd=dest)
+            else:
+                _run(cmd)
+        return _sync_metadata(repo, dest, "cloned")
     except subprocess.CalledProcessError as exc:
         return {
             "id": repo.id,
