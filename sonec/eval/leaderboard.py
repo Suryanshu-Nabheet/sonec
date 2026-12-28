@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 from dataclasses import asdict, dataclass
@@ -10,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from sonec.eval.compare import ArmSpec, run_arm
-from sonec.eval.harness import BenchmarkReport
+from sonec.eval.harness import BenchmarkReport, EvalHarness
+from sonec.harness.versioning import CORE_TOOL_NAMES, HARNESS_VERSION
 
 
 @dataclass
@@ -60,6 +62,8 @@ def rank_arms(reports: dict[str, BenchmarkReport], arms: list[ArmSpec]) -> Leade
                 "pass_rate": report.pass_rate,
                 "passed": report.passed,
                 "total": report.total,
+                "unique_task_count": report.unique_task_count,
+                "repetitions": report.repetitions,
                 "mean_score": report.mean_score,
                 "mean_duration_s": report.mean_duration_s,
                 "mean_iterations": report.mean_iterations,
@@ -109,11 +113,25 @@ def write_leaderboard(
     summary.suite = str(suite)
     payload = {
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "protocol": {
+            "version": 1,
+            "harness_version": HARNESS_VERSION,
+            "suite_path": str(suite),
+            "suite_sha256": hashlib.sha256(suite.read_bytes()).hexdigest(),
+            "task_count": max((report.unique_task_count for report in reports.values()), default=0),
+            "repetitions": max((report.repetitions for report in reports.values()), default=1),
+            "tool_names": sorted(CORE_TOOL_NAMES),
+        },
         "summary": summary.to_dict(),
         "catalog": catalog or {},
         "per_arm_task_ids": {
             name: [
-                {"task_id": r.task_id, "passed": r.passed, "score": r.score}
+                {
+                    "task_id": r.task_id,
+                    "replicate": r.replicate,
+                    "passed": r.passed,
+                    "score": r.score,
+                }
                 for r in report.results
             ]
             for name, report in reports.items()
@@ -130,13 +148,14 @@ def write_leaderboard(
         "",
         f"**Winner:** `{summary.winner}`",
         "",
-        "| Rank | Model | Kind | Pass rate | Passed | Mean score | Mean duration | Tool calls | Tool errors |",
-        "| ---: | --- | --- | --- | --- | --- | --- | ---: | ---: |",
+        "| Rank | Model | Kind | Pass rate | Passed | Tasks × repeats | Mean score | Mean duration | Tool calls | Tool errors |",
+        "| ---: | --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: |",
     ]
     for i, a in enumerate(summary.arms, start=1):
         lines.append(
             f"| {i} | {a['name']} | {a['kind']} | {a['pass_rate']:.0%} | "
-            f"{a['passed']}/{a['total']} | {a['mean_score']:.2f} | "
+            f"{a['passed']}/{a['total']} | {a['unique_task_count']} × {a['repetitions']} | "
+            f"{a['mean_score']:.2f} | "
             f"{a['mean_duration_s']:.1f}s | {a['mean_tool_calls']:.1f} | "
             f"{a['tool_error_rate']:.1%} |"
         )
@@ -201,6 +220,24 @@ def _load_cached_arm(path: Path) -> BenchmarkReport | None:
     return report
 
 
+def _cache_matches_protocol(
+    report: BenchmarkReport | None,
+    *,
+    suite_path: str,
+    suite_sha256: str,
+    task_count: int,
+    repetitions: int,
+) -> bool:
+    return bool(
+        report is not None
+        and report.suite_path == suite_path
+        and report.suite_sha256 == suite_sha256
+        and report.unique_task_count == task_count
+        and report.repetitions == repetitions
+        and report.total == task_count * repetitions
+    )
+
+
 def _arm_reachable(arm: ArmSpec, timeout: float = 3.0) -> str | None:
     """Return None if /models responds; else an error string."""
     import httpx
@@ -224,10 +261,21 @@ def run_leaderboard_sync(
     catalog: dict[str, Any] | None = None,
     resume: bool = True,
     limit: int | None = None,
+    repeats: int = 1,
 ) -> LeaderboardSummary:
     """Rank all arms. With resume=True (default), reuse existing arm_*.json dumps."""
+    if repeats < 1:
+        raise ValueError("repeats must be at least 1")
     ws_root = workspace_root or Path(".sonec/leaderboard-ws")
     out_dir.mkdir(parents=True, exist_ok=True)
+    suite_hash = hashlib.sha256(suite.read_bytes()).hexdigest()
+    suite_data = json.loads(suite.read_text(encoding="utf-8"))
+    expected_tasks = EvalHarness.load_tasks(suite)
+    if isinstance(suite_data, dict) and suite_data.get("limit"):
+        expected_tasks = expected_tasks[: int(suite_data["limit"])]
+    if limit is not None and limit > 0:
+        expected_tasks = expected_tasks[:limit]
+    expected_task_count = len(expected_tasks)
     reports: dict[str, BenchmarkReport] = {}
 
     async def _all() -> None:
@@ -235,7 +283,13 @@ def run_leaderboard_sync(
             out_path = out_dir / f"arm_{arm.name}.json"
             if resume:
                 cached = _load_cached_arm(out_path)
-                if cached is not None and (limit is None or cached.total == limit):
+                if _cache_matches_protocol(
+                    cached,
+                    suite_path=str(suite),
+                    suite_sha256=suite_hash,
+                    task_count=expected_task_count,
+                    repetitions=repeats,
+                ):
                     all_err = bool(cached.results) and all(
                         any(
                             "connection" in d.lower() or d.startswith("ERROR:")
@@ -258,6 +312,7 @@ def run_leaderboard_sync(
                 workspace_root=ws_root,
                 out_path=out_path,
                 limit=limit,
+                repeats=repeats,
             )
             # Checkpoint ranking after each arm so an abort still leaves a usable board.
             partial = rank_arms(reports, [a for a in arms if a.name in reports])

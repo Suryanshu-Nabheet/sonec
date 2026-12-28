@@ -688,6 +688,12 @@ def leaderboard_cmd(
         "--limit",
         help="Optional max tasks (0=all). Useful for stratified probes before full 200.",
     ),
+    repeats: int = typer.Option(
+        1,
+        "--repeats",
+        min=1,
+        help="Independent workspace repetitions per task for a more stable leaderboard",
+    ),
 ) -> None:
     """Multi-model agent leaderboard (2B-class rivals + specialized sonec)."""
     from sonec.eval.leaderboard import load_arms, run_leaderboard_sync
@@ -698,7 +704,7 @@ def leaderboard_cmd(
     console.print(
         Panel.fit(
             f"suite={suite}\narms={len(arm_list)} from {arms}\nout={out}\n"
-            f"resume={resume} limit={limit or 'all'}",
+            f"resume={resume} limit={limit or 'all'} repeats={repeats}",
             title="sonec leaderboard",
             border_style="cyan",
         )
@@ -710,12 +716,14 @@ def leaderboard_cmd(
         catalog={"entries": catalog} if catalog else None,
         resume=resume,
         limit=limit or None,
+        repeats=repeats,
     )
     for i, arm in enumerate(summary.arms, start=1):
         color = "green" if arm["kind"] == "lora" else "white"
         console.print(
             f"[{color}]#{i} {arm['name']}[/]: {arm['pass_rate']:.0%} "
-            f"({arm['passed']}/{arm['total']}) {arm['mean_duration_s']:.1f}s"
+            f"({arm['passed']}/{arm['total']}) tasks={arm['unique_task_count']} "
+            f"repeats={arm['repetitions']} {arm['mean_duration_s']:.1f}s"
         )
     console.print(f"winner={summary.winner}")
     console.print(f"Wrote {out / 'LEADERBOARD.md'} + LEADERBOARD_CHART.html")

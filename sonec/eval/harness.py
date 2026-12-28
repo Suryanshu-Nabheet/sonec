@@ -64,6 +64,8 @@ class BenchmarkReport(BaseModel):
     results: list[EvalResult]
     pass_rate: float
     mean_duration_s: float
+    suite_path: str = ""
+    suite_sha256: str = ""
     mean_score: float = 0.0
     passed: int = 0
     total: int = 0

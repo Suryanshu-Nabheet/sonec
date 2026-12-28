@@ -121,6 +121,8 @@ async def run_arm(
     from sonec.eval.harness import build_report
 
     report = build_report(f"{name}__{arm.name}", results)
+    report.suite_path = str(suite)
+    report.suite_sha256 = hashlib.sha256(suite.read_bytes()).hexdigest()
     report.save(out_path)
     return report
 
