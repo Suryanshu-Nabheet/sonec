@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sonec"
-version = "1.4.0"
+version = "1.5.0"
 description = "sonec by Suryanshu Nabheet — coding model"
 readme = "README.md"
 license = "Apache-2.0"

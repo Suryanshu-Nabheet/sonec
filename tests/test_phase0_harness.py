@@ -24,6 +24,17 @@ def test_thin_prompt_budget() -> None:
     assert "built on" not in prompt.lower()
 
 
+def test_prompt_build_does_not_eagerly_index_workspace() -> None:
+    class EmptyIndex:
+        files: dict[str, object] = {}
+
+        def build(self) -> None:
+            raise AssertionError("prompt construction must not build the repo index")
+
+    prompt = ContextAssembler(index=EmptyIndex()).build_system_prompt("fix a bug")  # type: ignore[arg-type]
+    assert "Repo:" not in prompt
+
+
 def test_compaction() -> None:
     memory = Message(role=Role.USER, content="PROJECT MEMORY (historical): stable test command")
     goal = Message(role=Role.USER, content="original task")
