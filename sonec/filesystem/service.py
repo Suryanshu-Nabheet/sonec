@@ -117,6 +117,39 @@ class FilesystemTools:
             ),
             FunctionTool(
                 ToolSpec(
+                    name="fs_patch",
+                    description=(
+                        "Apply several exact SEARCH/REPLACE edits to one existing file as "
+                        "a single operation. Every search string must match exactly once; "
+                        "if any edit is ambiguous or missing, nothing is written. Use this "
+                        "for localized changes instead of rewriting a whole file."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "changes": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "old_string": {"type": "string"},
+                                        "new_string": {"type": "string"},
+                                    },
+                                    "required": ["old_string", "new_string"],
+                                    "additionalProperties": False,
+                                },
+                            },
+                        },
+                        "required": ["path", "changes"],
+                        "additionalProperties": False,
+                    },
+                ),
+                self.patch_file,
+            ),
+            FunctionTool(
+                ToolSpec(
                     name="fs_search",
                     description="Search for a substring across text files in the workspace.",
                     parameters={
@@ -257,6 +290,62 @@ class FilesystemTools:
             content=f"Edited {rel}",
             ok=True,
             data={"path": rel},
+        )
+
+    async def patch_file(self, arguments: Mapping[str, Any]) -> ToolResult:
+        """Apply unique exact replacements atomically with respect to validation."""
+        rel = str(arguments["path"])
+        raw_changes = arguments.get("changes")
+        path = self.workspace.resolve(rel)
+        if not path.is_file():
+            return ToolResult(
+                tool_call_id="", name="fs_patch", content=f"Not found: {rel}", ok=False
+            )
+        if not isinstance(raw_changes, list) or not raw_changes:
+            return ToolResult(
+                tool_call_id="",
+                name="fs_patch",
+                content="changes must be a non-empty array",
+                ok=False,
+            )
+
+        original = path.read_text(encoding="utf-8")
+        updated = original
+        for index, change in enumerate(raw_changes, start=1):
+            if not isinstance(change, Mapping):
+                return ToolResult(
+                    tool_call_id="",
+                    name="fs_patch",
+                    content=f"Change {index} must be an object",
+                    ok=False,
+                )
+            old = str(change.get("old_string") or "")
+            new = str(change.get("new_string") or "")
+            if not old:
+                return ToolResult(
+                    tool_call_id="",
+                    name="fs_patch",
+                    content=f"Change {index} has an empty old_string",
+                    ok=False,
+                )
+            matches = updated.count(old)
+            if matches != 1:
+                reason = "not found" if matches == 0 else "matched multiple times"
+                return ToolResult(
+                    tool_call_id="",
+                    name="fs_patch",
+                    content=f"Change {index} old_string {reason}; no changes written",
+                    ok=False,
+                )
+            updated = updated.replace(old, new, 1)
+
+        path.write_text(updated, encoding="utf-8")
+        return ToolResult(
+            tool_call_id="",
+            name="fs_patch",
+            content=f"Applied {len(raw_changes)} localized edits to {rel}",
+            ok=True,
+            data={"path": rel, "changes": len(raw_changes)},
         )
 
     async def search(self, arguments: Mapping[str, Any]) -> ToolResult:

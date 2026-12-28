@@ -139,6 +139,9 @@ def summarize(
                 "total": r.total,
                 "mean_score": r.mean_score,
                 "mean_duration_s": r.mean_duration_s,
+                "mean_iterations": r.mean_iterations,
+                "mean_tool_calls": r.mean_tool_calls,
+                "tool_error_rate": r.tool_error_rate,
                 "by_difficulty": r.by_difficulty,
                 "by_tag": r.by_tag,
             }
@@ -218,14 +221,15 @@ def write_compare_report(
         "",
         f"Suite: `{summary.suite}`",
         "",
-        "| Arm | Kind | Pass rate | Passed | Mean score | Mean duration |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| Arm | Kind | Pass rate | Passed | Mean score | Mean duration | Tool calls | Tool errors |",
+        "| --- | --- | --- | --- | --- | --- | ---: | ---: |",
     ]
     for a in summary.arms:
         lines.append(
             f"| {a['name']} | {a['kind']} | {a['pass_rate']:.0%} | "
             f"{a['passed']}/{a['total']} | {a['mean_score']:.2f} | "
-            f"{a['mean_duration_s']:.1f}s |"
+            f"{a['mean_duration_s']:.1f}s | {a['mean_tool_calls']:.1f} | "
+            f"{a['tool_error_rate']:.1%} |"
         )
     speed = None
     for a in summary.arms:

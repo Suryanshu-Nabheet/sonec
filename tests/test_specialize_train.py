@@ -48,6 +48,13 @@ def test_gold_curriculum_openai_tool_calls() -> None:
         for step in e.trajectory:
             assert not step.content.startswith("Calling tool")
             assert "<tool_call>" not in step.content
+    tool_names = {
+        call.get("name") or call.get("function", {}).get("name")
+        for e in examples
+        for step in e.trajectory
+        for call in (step.tool_calls or [])
+    }
+    assert {"fs_patch", "memory_note", "memory_search"} <= tool_names
 
 
 def test_identity_examples() -> None:

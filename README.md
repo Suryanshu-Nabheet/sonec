@@ -77,6 +77,12 @@ NLL proves probe fit. **Live skill** is gated by Cap200.
 
 ## Architecture
 
+The agent surface now includes atomic, exact-match `fs_patch` edits and persistent
+project memory through `memory_note` / `memory_search`. The default training step
+adds a small set of curated bootstrap examples for these behaviors alongside
+graded rollout data. These examples teach tool formats; they do not establish a
+model-quality gain by themselves.
+
 ```mermaid
 flowchart TB
   subgraph Surfaces
@@ -177,6 +183,9 @@ sonec train --step --live-fuel --sft-iters 300 --gold-n 0 --train-n 40
 
 # Auto backend (MLX / Unsloth / CPU)
 sonec train --step --backend auto --live-fuel --sft-iters 300
+
+# Explicitly skip bootstrap examples when using only live rollout fuel
+sonec train --step --gold-n 0
 
 # Zero-GPU proof
 sonec train --step --backend cpu --mock-fuel --sft-iters 40 --gold-n 32

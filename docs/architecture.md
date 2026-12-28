@@ -26,6 +26,9 @@ CLI / MCP / HTTP
 
 ## Harness details that matter
 
+- Harness schema v1.1 exposes `fs_patch` for multiple exact, unique SEARCH/REPLACE edits that validate before writing, plus `memory_note` and `memory_search` for durable, workspace-local project notes.
+- The prompt favors localized patch tools on existing files and tells the agent to inspect and recover from a failed verification command instead of repeating it unchanged.
+- Training defaults include 24 curated bootstrap examples covering the new patch, memory, and recovery behaviors. This is format supervision, not proof of a capability gain.
 - **Write-first / patch-after-read** in the system prompt — agents must not stop after `fs_read` alone.
 - **Small-file `fs_read`** returns raw text (no `N|` prefixes) so edits paste correctly.
 - **`only_files` checks** — restraint tasks fail if unexpected files appear; harness noise (`.trajectories`, `.sonec`) is ignored.
@@ -33,6 +36,6 @@ CLI / MCP / HTTP
 - **Sealed exclusion** — Cap / Sonec / World / `ab_agent_*` ids never enter SFT or RFT fuel (`sonec.eval.sealed`).
 - **Author** — product identity is sonec by Suryanshu Nabheet.
 
-Scripts under `scripts/` are the long-running entrypoints. Heavy live GRPO (`G>4` or `n>16`) is refused on laptops.
+Scripts under `scripts/` are the long-running entrypoints. `grpo-lite` remains rejection-and-SFT on MLX, not policy-gradient GRPO. Heavy live rollout groups (`G>4` or `n>16`) are refused on laptops.
 
 CI: `.github/workflows/ci.yml` (push/PR) · Daily: `.github/workflows/daily.yml` (06:00 UTC) uploads `DAILY_STATUS.*` as workflow artifacts (no auto-commits).

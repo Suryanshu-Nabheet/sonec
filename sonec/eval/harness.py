@@ -68,6 +68,9 @@ class BenchmarkReport(BaseModel):
     total: int = 0
     by_difficulty: dict[str, float] = Field(default_factory=dict)
     by_tag: dict[str, float] = Field(default_factory=dict)
+    mean_iterations: float = 0.0
+    mean_tool_calls: float = 0.0
+    tool_error_rate: float = 0.0
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -354,6 +357,21 @@ def build_report(name: str, results: list[EvalResult]) -> BenchmarkReport:
     def rate(vals: list[bool]) -> float:
         return sum(1 for v in vals if v) / max(len(vals), 1)
 
+    agents = [result.agent for result in results if result.agent is not None]
+    tool_calls = [
+        call
+        for agent in agents
+        for message in agent.messages
+        for call in (message.tool_calls or [])
+    ]
+    tool_results = [
+        event
+        for agent in agents
+        for event in agent.events
+        if event.kind.value == "tool_result"
+    ]
+    tool_errors = sum(1 for event in tool_results if event.payload.get("ok") is False)
+
     return BenchmarkReport(
         name=name,
         results=results,
@@ -364,6 +382,9 @@ def build_report(name: str, results: list[EvalResult]) -> BenchmarkReport:
         total=total,
         by_difficulty={k: rate(v) for k, v in sorted(by_diff.items())},
         by_tag={k: rate(v) for k, v in sorted(by_tag.items())},
+        mean_iterations=(sum(agent.iterations for agent in agents) / len(agents) if agents else 0.0),
+        mean_tool_calls=(len(tool_calls) / len(agents) if agents else 0.0),
+        tool_error_rate=(tool_errors / len(tool_results) if tool_results else 0.0),
     )
 
 

@@ -62,6 +62,9 @@ def rank_arms(reports: dict[str, BenchmarkReport], arms: list[ArmSpec]) -> Leade
                 "total": report.total,
                 "mean_score": report.mean_score,
                 "mean_duration_s": report.mean_duration_s,
+                "mean_iterations": report.mean_iterations,
+                "mean_tool_calls": report.mean_tool_calls,
+                "tool_error_rate": report.tool_error_rate,
                 "by_difficulty": report.by_difficulty,
                 "by_tag": report.by_tag,
             }
@@ -127,14 +130,15 @@ def write_leaderboard(
         "",
         f"**Winner:** `{summary.winner}`",
         "",
-        "| Rank | Model | Kind | Pass rate | Passed | Mean score | Mean duration |",
-        "| ---: | --- | --- | --- | --- | --- | --- |",
+        "| Rank | Model | Kind | Pass rate | Passed | Mean score | Mean duration | Tool calls | Tool errors |",
+        "| ---: | --- | --- | --- | --- | --- | --- | ---: | ---: |",
     ]
     for i, a in enumerate(summary.arms, start=1):
         lines.append(
             f"| {i} | {a['name']} | {a['kind']} | {a['pass_rate']:.0%} | "
             f"{a['passed']}/{a['total']} | {a['mean_score']:.2f} | "
-            f"{a['mean_duration_s']:.1f}s |"
+            f"{a['mean_duration_s']:.1f}s | {a['mean_tool_calls']:.1f} | "
+            f"{a['tool_error_rate']:.1%} |"
         )
     lines.extend(["", summary.note, ""])
     md.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -146,6 +150,8 @@ def write_leaderboard(
         "pass_rates": [round(a["pass_rate"] * 100, 1) for a in summary.arms],
         "mean_scores": [round(a["mean_score"], 3) for a in summary.arms],
         "mean_duration_s": [round(a["mean_duration_s"], 2) for a in summary.arms],
+        "mean_tool_calls": [round(a["mean_tool_calls"], 2) for a in summary.arms],
+        "tool_error_rate": [round(a["tool_error_rate"], 4) for a in summary.arms],
         "kinds": [a["kind"] for a in summary.arms],
     }
     (out_dir / "chart_data.json").write_text(json.dumps(chart, indent=2), encoding="utf-8")

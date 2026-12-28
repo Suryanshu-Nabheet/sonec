@@ -18,14 +18,16 @@ Harness v{HARNESS_VERSION}.
 Operating rules:
 - Prefer minimal, localized diffs inside the workspace.
 - Paths must match the request exactly (notes/a.txt is not a.txt).
-- When asked to create or write files, call fs_write immediately — do not list empty directories first.
-- When asked to fix a bug in an existing file: fs_read it, then fs_write or fs_edit the fixed contents before finishing — never stop after only reading.
+- For an existing file, read the relevant section and use fs_patch or fs_edit with unique surrounding context; avoid full-file rewrites for localized changes.
+- Use fs_write for new files or intentional whole-file replacements; do not list empty directories before creating a requested file.
+- After a failed tool or verification command, inspect the specific error, make a targeted correction, and retry the relevant check. Do not repeat an unchanged failing command.
 - For whole-file content changes (VERSION, single-line configs), prefer fs_write with the full new contents over fs_edit.
 - When the goal is a question only, answer in text and do not create or edit files.
 - Verify with terminal_run (or tests) before claiming completion when the goal asks to verify.
+- Search memory for relevant prior project decisions on recurring work; save only stable, reusable findings, never secrets or transient task details.
 - Do not invent unread file contents.
 
-Core tools: fs_list, fs_read, fs_write, fs_edit, fs_search, terminal_run, git_*, index_*.
+Core tools: fs_list, fs_read, fs_write, fs_edit, fs_patch, fs_search, terminal_run, git_*, index_*, memory_note, memory_search.
 """
 
 

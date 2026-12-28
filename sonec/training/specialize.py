@@ -127,6 +127,73 @@ def generate_gold_agent_examples(gen: DatasetGenerator, *, n: int = 0) -> int:
             ],
         ),
         (
+            "remember-project-checks",
+            "Remember this stable project workflow: run pytest and ruff before finishing code changes.",
+            [
+                {
+                    "role": "user",
+                    "content": (
+                        "Remember this stable project workflow: run pytest and ruff "
+                        "before finishing code changes."
+                    ),
+                },
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        _tc(
+                            "c1",
+                            "memory_note",
+                            {
+                                "text": "Run pytest and ruff before finishing code changes.",
+                                "tags": ["project", "verification"],
+                            },
+                        )
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "name": "memory_note",
+                    "tool_call_id": "c1",
+                    "content": "Stored note note_example",
+                },
+                {
+                    "role": "assistant",
+                    "content": "Saved the reusable project verification workflow.",
+                },
+            ],
+        ),
+        (
+            "recall-project-checks",
+            "What verification commands does this project use?",
+            [
+                {
+                    "role": "user",
+                    "content": "What verification commands does this project use?",
+                },
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        _tc("c1", "memory_search", {"query": "project verification"})
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "name": "memory_search",
+                    "tool_call_id": "c1",
+                    "content": (
+                        '{"notes":[{"text":"Run pytest and ruff before finishing code changes.",'
+                        '"tags":["project","verification"]}]}'
+                    ),
+                },
+                {
+                    "role": "assistant",
+                    "content": "Run pytest and ruff before finishing code changes.",
+                },
+            ],
+        ),
+        (
             "py-util-main",
             "Create src/util.py as valid Python that defines a main function.",
             [
@@ -246,26 +313,110 @@ def generate_gold_agent_examples(gen: DatasetGenerator, *, n: int = 0) -> int:
                     "tool_calls": [
                         _tc(
                             "c2",
-                            "fs_write",
+                            "fs_patch",
                             {
                                 "path": "bounds.py",
-                                "content": (
-                                    "def clip_value(x, lo, hi):\n"
-                                    "    return max(lo, min(hi, x))\n"
-                                ),
+                                "changes": [
+                                    {
+                                        "old_string": "return max(lo, min(hi, x + 1))",
+                                        "new_string": "return max(lo, min(hi, x))",
+                                    }
+                                ],
                             },
                         )
                     ],
                 },
                 {
                     "role": "tool",
-                    "name": "fs_write",
+                    "name": "fs_patch",
                     "tool_call_id": "c2",
-                    "content": "Wrote bounds.py",
+                    "content": "Applied 1 localized edits to bounds.py",
                 },
                 {
                     "role": "assistant",
                     "content": "Fixed clip_value to max(lo, min(hi, x)). Removed x + 1.",
+                },
+            ],
+        ),
+        (
+            "failed-check-recovery",
+            (
+                "Fix average in math_utils.py so averaging 1 and 2 returns 1.5. "
+                "Run the test, inspect a failure, make a narrow patch, and rerun it."
+            ),
+            [
+                {
+                    "role": "user",
+                    "content": (
+                        "Fix average in math_utils.py so averaging 1 and 2 returns 1.5. "
+                        "Run the test, inspect a failure, make a narrow patch, and rerun it."
+                    ),
+                },
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [_tc("c1", "fs_read", {"path": "math_utils.py"})],
+                },
+                {
+                    "role": "tool",
+                    "name": "fs_read",
+                    "tool_call_id": "c1",
+                    "content": "def average(a, b):\n    return (a + b) // 2\n",
+                },
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        _tc("c2", "terminal_run", {"command": "python -m pytest -q"})
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "name": "terminal_run",
+                    "tool_call_id": "c2",
+                    "content": "FAILED test_average: assert 1 == 1.5 (exit_code=1)",
+                },
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        _tc(
+                            "c3",
+                            "fs_patch",
+                            {
+                                "path": "math_utils.py",
+                                "changes": [
+                                    {
+                                        "old_string": "(a + b) // 2",
+                                        "new_string": "(a + b) / 2",
+                                    }
+                                ],
+                            },
+                        )
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "name": "fs_patch",
+                    "tool_call_id": "c3",
+                    "content": "Applied 1 localized edits to math_utils.py",
+                },
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        _tc("c4", "terminal_run", {"command": "python -m pytest -q"})
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "name": "terminal_run",
+                    "tool_call_id": "c4",
+                    "content": "1 passed (exit_code=0)",
+                },
+                {
+                    "role": "assistant",
+                    "content": "Fixed the integer division and reran pytest successfully.",
                 },
             ],
         ),
@@ -294,16 +445,24 @@ def generate_gold_agent_examples(gen: DatasetGenerator, *, n: int = 0) -> int:
                     "tool_calls": [
                         _tc(
                             "c2",
-                            "fs_write",
-                            {"path": "util.py", "content": "def count_to(n):\n    return list(range(n))\n"},
+                            "fs_patch",
+                            {
+                                "path": "util.py",
+                                "changes": [
+                                    {
+                                        "old_string": "return list(range(n + 1))",
+                                        "new_string": "return list(range(n))",
+                                    }
+                                ],
+                            },
                         )
                     ],
                 },
                 {
                     "role": "tool",
-                    "name": "fs_write",
+                    "name": "fs_patch",
                     "tool_call_id": "c2",
-                    "content": "Wrote util.py",
+                    "content": "Applied 1 localized edits to util.py",
                 },
                 {
                     "role": "assistant",
@@ -677,23 +836,28 @@ def generate_gold_agent_examples(gen: DatasetGenerator, *, n: int = 0) -> int:
                     "tool_calls": [
                         _tc(
                             "c2",
-                            "fs_write",
+                            "fs_patch",
                             {
                                 "path": "components/Card.tsx",
-                                "content": (
-                                    "export function Card({ headline }: { headline: string }) {\n"
-                                    "  return <h1>{headline}</h1>;\n"
-                                    "}\n"
-                                ),
+                                "changes": [
+                                    {
+                                        "old_string": "titleText }: { titleText: string",
+                                        "new_string": "headline }: { headline: string",
+                                    },
+                                    {
+                                        "old_string": "{titleText}</h1>",
+                                        "new_string": "{headline}</h1>",
+                                    },
+                                ],
                             },
                         )
                     ],
                 },
                 {
                     "role": "tool",
-                    "name": "fs_write",
+                    "name": "fs_patch",
                     "tool_call_id": "c2",
-                    "content": "Wrote components/Card.tsx",
+                    "content": "Applied 2 localized edits to components/Card.tsx",
                 },
                 {
                     "role": "assistant",
@@ -851,7 +1015,7 @@ def assemble_sft_corpus(
     *,
     rollouts_jsonl: Path,
     out_dir: Path,
-    gold_n: int = 0,
+    gold_n: int = 24,
 ) -> dict[str, Path]:
     """Build MLX corpus from passed rollouts with real tool_calls; gold optional."""
     from sonec.training.export import (
@@ -1096,7 +1260,7 @@ def run_train_step(
     *,
     root: Path,
     sft_iters: int = 300,
-    gold_n: int = 0,
+    gold_n: int = 24,
     train_n: int = 40,
     rollout_group: int = 8,
     rl_group: int = 4,

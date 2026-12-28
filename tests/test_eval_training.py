@@ -8,11 +8,13 @@ import pytest
 from sonec.app import build_runtime
 from sonec.core.config import load_settings
 from sonec.core.errors import EvalError, SecurityError
-from sonec.core.types import AgentRunResult, Message, Role
+from sonec.core.types import AgentEvent, AgentEventKind, AgentRunResult, Message, Role, ToolCall
 from sonec.eval.harness import (
     EvalCheck,
     EvalHarness,
+    EvalResult,
     EvalTask,
+    build_report,
     mock_provider_for_task,
 )
 from sonec.eval.sonecbench import build_sonecbench_tasks
@@ -43,6 +45,40 @@ async def test_eval_harness_grades_files(tmp_path: Path) -> None:
     assert graded.passed
     assert agent.success is True
     assert agent.evidence_success is True
+
+
+def test_benchmark_report_tracks_agent_efficiency() -> None:
+    agent = AgentRunResult(
+        run_id="r",
+        goal="fix it",
+        success=True,
+        final_message="done",
+        iterations=3,
+        messages=[
+            Message(
+                role=Role.ASSISTANT,
+                content=None,
+                tool_calls=[ToolCall(id="c1", name="fs_read", arguments={})],
+            )
+        ],
+        events=[
+            AgentEvent(
+                kind=AgentEventKind.TOOL_RESULT,
+                payload={"ok": False},
+            ),
+            AgentEvent(
+                kind=AgentEventKind.TOOL_RESULT,
+                payload={"ok": True},
+            ),
+        ],
+    )
+    report = build_report(
+        "efficiency",
+        [EvalResult(task_id="t", passed=True, score=1.0, agent=agent)],
+    )
+    assert report.mean_iterations == 3
+    assert report.mean_tool_calls == 1
+    assert report.tool_error_rate == 0.5
 
 
 def test_eval_seed_cannot_escape_workspace(tmp_path: Path) -> None:
@@ -140,7 +176,9 @@ def test_rollout_factory(tmp_path: Path) -> None:
 def test_core_tool_freeze() -> None:
     assert "fs_read" in CORE_TOOL_NAMES
     assert "terminal_run" in CORE_TOOL_NAMES
-    assert "memory_note" not in CORE_TOOL_NAMES
+    assert "fs_patch" in CORE_TOOL_NAMES
+    assert "memory_note" in CORE_TOOL_NAMES
+    assert "memory_search" in CORE_TOOL_NAMES
 
 
 def test_dataset_export(tmp_path: Path) -> None:

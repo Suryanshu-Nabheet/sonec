@@ -31,7 +31,7 @@ EXPLORE_TOOLS = frozenset(
         "rules_load",
     }
 )
-WRITE_TOOLS = frozenset({"fs_write", "fs_edit"})
+WRITE_TOOLS = frozenset({"fs_write", "fs_edit", "fs_patch"})
 VERIFY_TOOLS = frozenset({"terminal_run"})
 
 # Max explore tool calls allowed before first write without penalty.

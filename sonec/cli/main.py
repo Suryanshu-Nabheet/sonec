@@ -375,6 +375,8 @@ def bench_cmd(
                 f"[bold]{report.name}[/]\n"
                 f"pass_rate={report.pass_rate:.0%} ({report.passed}/{report.total})\n"
                 f"mean_score={report.mean_score:.2f}\n"
+                f"mean_tool_calls={report.mean_tool_calls:.1f} "
+                f"tool_error_rate={report.tool_error_rate:.1%}\n"
                 f"report={out}",
                 title="sonec bench",
                 border_style="green" if report.pass_rate == 1.0 else "yellow",
@@ -821,7 +823,11 @@ def train_cmd(
     out: Path = typer.Option(Path("artifacts/train"), "--out", "-o"),
     exclude_sealed: bool = typer.Option(True, "--exclude-sealed/--include-all"),
     sft_iters: int = typer.Option(300, "--sft-iters", help="LoRA iters on clean live data"),
-    gold_n: int = typer.Option(0, "--gold-n", help="Optional gold seed (0 = live only)"),
+    gold_n: int = typer.Option(
+        24,
+        "--gold-n",
+        help="Curated bootstrap examples for patch, tool recovery, and memory behavior (0 disables)",
+    ),
     train_n: int = typer.Option(40, "--train-n", help="TrainBench tasks for live fuel"),
     skip_sft: bool = typer.Option(False, "--skip-sft"),
     skip_fuel: bool = typer.Option(False, "--skip-fuel", help="Reuse existing fuel rollouts"),

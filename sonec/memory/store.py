@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Protocol
 
@@ -48,15 +49,25 @@ class InMemoryStore:
 
     def search_notes(self, query: str, *, limit: int = 10) -> list[dict[str, object]]:
         needle = query.lower().strip()
+        limit = max(0, limit)
+        if limit == 0:
+            return []
         if not needle:
-            return self._notes[:limit]
-        hits = [
-            note
-            for note in self._notes
-            if needle in str(note["text"]).lower()
-            or any(needle in str(tag).lower() for tag in note.get("tags", []))  # type: ignore[union-attr]
-        ]
-        return hits[:limit]
+            return list(reversed(self._notes[-limit:]))
+        query_terms = set(re.findall(r"[a-z0-9_]+", needle))
+        ranked: list[tuple[int, int, dict[str, object]]] = []
+        for index, note in enumerate(self._notes):
+            tags = note.get("tags", [])
+            searchable = " ".join(
+                [str(note.get("text", "")), *(str(tag) for tag in tags)]  # type: ignore[union-attr]
+            ).lower()
+            note_terms = set(re.findall(r"[a-z0-9_]+", searchable))
+            overlap = len(query_terms & note_terms)
+            if overlap or needle in searchable:
+                phrase_bonus = int(needle in searchable)
+                ranked.append((overlap + phrase_bonus, index, note))
+        ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return [note for _, _, note in ranked[:limit]]
 
     def clear_messages(self) -> None:
         self._messages.clear()
