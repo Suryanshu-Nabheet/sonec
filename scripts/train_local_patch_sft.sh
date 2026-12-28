@@ -35,7 +35,11 @@ for row in rows:
     if row.get("id") not in expected:
         continue
     seen.add(row["id"])
-    if row.get("status") not in {"cloned", "updated"} or row.get("license_verified") is not True:
+    if (
+        row.get("status") not in {"cloned", "updated"}
+        or row.get("license_verified") is not True
+        or row.get("working_tree_clean") is not True
+    ):
         raise SystemExit(f"Corpus/license gate failed: {row}")
 if seen != expected:
     raise SystemExit(f"Missing corpus sync results: {sorted(expected - seen)}")

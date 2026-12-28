@@ -50,6 +50,10 @@ sonec train --step \
   --backend mlx
 ```
 
+When a corpus is reused, `TRAIN_REPORT.json` records its train/validation
+SHA-256 values and embedded license manifest, tying the adapter report to the
+exact data files used for the run.
+
 For a one-command Apple Silicon setup and patch-SFT run, create the project
 environment once, then run the checked script:
 

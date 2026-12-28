@@ -35,6 +35,49 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
+def _external_corpus_provenance(corpus_dir: Path) -> dict[str, Any]:
+    """Summarize training-file hashes and any generated corpus license manifest."""
+    root = corpus_dir.expanduser().resolve()
+    train_path = next(
+        (path for path in (root / "train.jsonl", root / "mlx_data" / "train.jsonl") if path.is_file()),
+        root / "train.jsonl",
+    )
+    valid_path = train_path.with_name("valid.jsonl")
+    summary_path = root / "summary.json"
+    summary: dict[str, Any] | None = None
+    if summary_path.is_file():
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        data_kind = summary.get("data_kind")
+        if data_kind not in {
+            "git_commit_patch_sft_only",
+            "combined_git_commit_patch_sft_only",
+        }:
+            raise ValueError(f"Unsupported external training corpus kind: {data_kind}")
+        copies = summary.get("license_copies", [])
+        if summary.get("license_copy"):
+            copies = [*copies, summary["license_copy"]]
+        if not copies:
+            raise ValueError("external patch corpus summary has no copied source license")
+        for relative in copies:
+            license_path = (root / str(relative)).resolve()
+            try:
+                license_path.relative_to(root)
+            except ValueError as exc:
+                raise ValueError("corpus license path escapes the corpus directory") from exc
+            if not license_path.is_file() or not license_path.stat().st_size:
+                raise ValueError(f"missing source license copy: {relative}")
+    if not train_path.is_file() or not train_path.stat().st_size:
+        raise ValueError(f"external training corpus is missing nonempty train.jsonl: {root}")
+    return {
+        "path": str(root),
+        "summary": summary,
+        "train_sha256": hashlib.sha256(train_path.read_bytes()).hexdigest(),
+        "valid_sha256": (
+            hashlib.sha256(valid_path.read_bytes()).hexdigest() if valid_path.is_file() else None
+        ),
+    }
+
+
 def _concat_jsonl(sources: list[Path], dest: Path) -> int:
     """Concatenate JSONL sources into dest. Returns line count written."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1413,8 +1456,14 @@ def run_train_step(
         inference_model = model or hf_base
         sft_model = hf_base
 
+    external_data_provenance: dict[str, Any] | None = None
     if corpus_dir is not None:
         corpus_path = corpus_dir.expanduser().resolve()
+        try:
+            external_data_provenance = _external_corpus_provenance(corpus_path)
+        except Exception as exc:  # noqa: BLE001
+            reports.append(TrainReport("corpus", False, str(exc), {"corpus": str(corpus_path)}))
+            return reports
         paths = {
             "mlx_dir": corpus_path if (corpus_path / "train.jsonl").exists() else corpus_path / "mlx_data",
             "mlx_train": (
@@ -1631,7 +1680,7 @@ def run_train_step(
                 "task_suite_sha256": (
                     hashlib.sha256(task_suite.read_bytes()).hexdigest() if task_suite else None
                 ),
-                "external_corpus_provenance": "unknown" if corpus_dir else None,
+                "external_corpus_provenance": external_data_provenance,
                 "gold_examples_included": gold_n > 0 and corpus_dir is None,
                 "reused_corpus": str(corpus_dir.resolve()) if corpus_dir else None,
             },

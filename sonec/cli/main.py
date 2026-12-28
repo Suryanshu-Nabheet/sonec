@@ -954,12 +954,21 @@ def train_cmd(
             if info.name == "cpu" and hf_model == _BASE_HF
             else hf_model
         )
+        data_mode = (
+            f"corpus={corpus}"
+            if corpus
+            else f"live_fuel={live_fuel} train_n={train_n} group={rollout_group}"
+        )
+        rl_mode = (
+            "rl=skipped"
+            if skip_rl
+            else f"live_rl={live_rl} rl_group={rl_group} rl_limit={rl_limit}"
+        )
         console.print(
             Panel.fit(
                 f"Specialize — backend={info.name} ({info.detail})\n"
-                f"live_fuel={live_fuel} SFT={sft_iters} "
-                f"gold={gold_n} train_n={train_n} group={rollout_group}\n"
-                f"rl_group={rl_group} rl_limit={rl_limit}\n"
+                f"data={data_mode} SFT={sft_iters} gold={gold_n}\n"
+                f"{rl_mode}\n"
                 f"mlx={mlx_model} hf={resolved_hf}\n"
                 "Retain the adapter only when CapabilityBench pass rate improves.",
                 title="sonec train",

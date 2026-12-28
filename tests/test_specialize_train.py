@@ -182,3 +182,22 @@ def test_run_train_step_can_skip_rl_for_corpus_sft(tmp_path: Path) -> None:
     rl = next(report for report in reports if report.phase == "rl_rejection")
     assert rl.ok
     assert rl.detail == "skipped by request"
+
+
+def test_external_corpus_provenance_records_hashes_and_license(tmp_path: Path) -> None:
+    from sonec.training.specialize import _external_corpus_provenance
+
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "train.jsonl").write_text('{"messages": []}\n')
+    (corpus / "valid.jsonl").write_text('{"messages": []}\n')
+    (corpus / "SOURCE_LICENSE_MIT.txt").write_text("MIT License\n")
+    (corpus / "summary.json").write_text(
+        '{"data_kind":"combined_git_commit_patch_sft_only",'
+        '"license_copies":["SOURCE_LICENSE_MIT.txt"]}'
+    )
+
+    provenance = _external_corpus_provenance(corpus)
+    assert len(provenance["train_sha256"]) == 64
+    assert len(provenance["valid_sha256"]) == 64
+    assert provenance["summary"]["data_kind"] == "combined_git_commit_patch_sft_only"
