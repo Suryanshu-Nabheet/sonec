@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 from sonec.core.config import load_settings
 from sonec.eval.corpora import DEFAULT_CORPORA, CorpusRepo, sync_repo, write_default_yaml
+from sonec.eval.harness import EvalHarness
 from sonec.eval.worldbench import build_worldbench_tasks, write_worldbench
 from sonec.ide.mcp_server import TOOLS
 from sonec.training.export import export_from_rollouts
@@ -36,6 +38,51 @@ def test_corpora_yaml(tmp_path: Path) -> None:
     for repo_id in ("fastapi", "pydantic", "ruff"):
         assert len(expanded[repo_id]["ref"]) == 40
         assert expanded[repo_id]["license_spdx"] == "MIT"
+
+
+def test_real_repository_training_task_has_working_deterministic_grader(
+    tmp_path: Path,
+) -> None:
+    suite_path = Path("examples/training/repository_tasks_v1.json")
+    task = EvalHarness.load_tasks(suite_path)[0]
+    assert task.seed_snapshot == "fastapi"
+    assert task.checks[0].kind == "command"
+    test_path = tmp_path / "sonec_task_test.py"
+    test_path.write_text(task.seed_files[test_path.name], encoding="utf-8")
+    package = tmp_path / "fastapi"
+    package.mkdir()
+    source_path = package / "utils.py"
+    source_path.write_text(
+        "from typing import Any\n"
+        "def deep_dict_update(main_dict: dict[Any, Any], update_dict: dict[Any, Any]) -> None:\n"
+        "    for key, value in update_dict.items():\n"
+        "        if key in main_dict and isinstance(main_dict[key], dict) and isinstance(value, dict):\n"
+        "            deep_dict_update(main_dict[key], value)\n"
+        "        elif key in main_dict and isinstance(main_dict[key], list) and isinstance(value, list):\n"
+        "            main_dict[key] = main_dict[key] + value\n"
+        "        else:\n"
+        "            main_dict[key] = value\n",
+        encoding="utf-8",
+    )
+
+    before = subprocess.run(
+        [sys.executable, test_path.name], cwd=tmp_path, capture_output=True, check=False
+    )
+    assert before.returncode != 0
+    source_path.write_text(
+        source_path.read_text(encoding="utf-8").replace(
+            "        else:\n",
+            "        elif key in main_dict and isinstance(main_dict[key], tuple) and isinstance(value, tuple):\n"
+            "            main_dict[key] = main_dict[key] + value\n"
+            "        else:\n",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    after = subprocess.run(
+        [sys.executable, test_path.name], cwd=tmp_path, capture_output=True, check=False
+    )
+    assert after.returncode == 0, after.stdout.decode() + after.stderr.decode()
 
 
 def test_corpora_sync_pins_commit_and_checks_license(tmp_path: Path) -> None:

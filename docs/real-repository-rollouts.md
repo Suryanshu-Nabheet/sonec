@@ -58,14 +58,16 @@ local model endpoint must be running for live rollouts:
 sonec train --step \
   --backend mlx \
   --corpus artifacts/train/open_source_patch_sft \
-  --task-suite examples/my_repo_tasks.json \
+  --task-suite examples/training/repository_tasks_v1.json \
   --snapshot-root corpora \
   --gold-n 0 --live-rl
 ```
 
 Passing rejection winners are converted to tool-call SFT and trained in a
 second pass together with the original patch corpus. `TRAIN_REPORT.json` records
-that repository task suite as the RL source.
+that repository task suite as the RL source. The checked-in suite is a
+single-task bootstrap on the pinned FastAPI snapshot; expand it with more
+independently graded tasks before treating it as a broad coding curriculum.
 
 When a corpus is reused, `TRAIN_REPORT.json` records its train/validation
 SHA-256 values and embedded license manifest, tying the adapter report to the

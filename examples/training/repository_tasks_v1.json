@@ -1,0 +1,24 @@
+{
+  "name": "sonec-real-repository-training-v1",
+  "description": "A deterministic patch-and-test rollout on a pinned MIT-licensed FastAPI snapshot.",
+  "tasks": [
+    {
+      "id": "fastapi-deep-dict-update-tuples",
+      "name": "Merge tuple values in deep_dict_update",
+      "prompt": "In fastapi/utils.py, extend deep_dict_update so tuple values are concatenated in the same way list values are. Preserve recursive updates for nested dictionaries and the existing list behavior. Run the seeded regression test sonec_task_test.py before finishing.",
+      "difficulty": "medium",
+      "tags": ["repository", "patch", "testing", "python"],
+      "timeout_s": 120,
+      "seed_snapshot": "fastapi",
+      "seed_files": {
+        "sonec_task_test.py": "import ast\nimport unittest\nfrom pathlib import Path\nfrom typing import Any\n\nsource = Path('fastapi/utils.py').read_text(encoding='utf-8')\ntree = ast.parse(source)\nfunction = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'deep_dict_update')\nnamespace = {'Any': Any}\nmodule = ast.Module(body=[function], type_ignores=[])\nexec(compile(ast.fix_missing_locations(module), 'fastapi/utils.py', 'exec'), namespace)\ndeep_dict_update = namespace['deep_dict_update']\n\nclass DeepDictUpdateTests(unittest.TestCase):\n    def test_nested_lists_and_tuples_are_concatenated(self):\n        original = {'nested': {'items': ('before',), 'tags': ['before']}}\n        update = {'nested': {'items': ('after',), 'tags': ['after']}}\n        deep_dict_update(original, update)\n        self.assertEqual(original['nested']['items'], ('before', 'after'))\n        self.assertEqual(original['nested']['tags'], ['before', 'after'])\n\nif __name__ == '__main__':\n    unittest.main()\n"
+      },
+      "checks": [
+        {
+          "kind": "command",
+          "path": "python sonec_task_test.py"
+        }
+      ]
+    }
+  ]
+}
