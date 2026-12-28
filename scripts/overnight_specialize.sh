@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Canonical specialization: fuel → LoRA SFT → rejection RFT → A/B vs base.
-# Oracle-graded tool_calls corpus (mock fuel) for reliable overnight runs.
-# For live fuel: sonec train --step --live-fuel …
+# Specialize from live-model rollouts by default, then compare against base.
+# Set TRAIN_MODE=mock only for a clearly synthetic pipeline smoke run.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,10 +16,27 @@ echo "=== sonec overnight specialize ==="
 echo "log=$LOG"
 echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+TRAIN_MODE="${TRAIN_MODE:-live}"
+if [[ "$TRAIN_MODE" != "live" && "$TRAIN_MODE" != "mock" ]]; then
+  echo "TRAIN_MODE must be live or mock (got: $TRAIN_MODE)" >&2
+  exit 2
+fi
+if [[ "$TRAIN_MODE" == "live" ]]; then
+  if ! curl -sf http://127.0.0.1:8080/v1/models >/dev/null; then
+    echo "Live training requires an inference server at http://127.0.0.1:8080/v1" >&2
+    echo "Start the base model server first, or explicitly set TRAIN_MODE=mock for a smoke run." >&2
+    exit 2
+  fi
+  TRAIN_SOURCE="live model rollouts on synthetic TrainBench tasks"
+  TRAIN_ARGS=(--live-fuel --live-rl)
+else
+  TRAIN_SOURCE="synthetic oracle mock rollouts; not a real-data training run"
+  TRAIN_ARGS=(--mock-fuel --mock-rl)
+fi
+echo "training_source=$TRAIN_SOURCE"
+
 echo "=== Phase 1: corpus + LoRA SFT + RFT ==="
-rm -rf artifacts/train
-sonec train --step \
-  --mock-fuel --mock-rl \
+sonec train --step "${TRAIN_ARGS[@]}" \
   --sft-iters 500 \
   --gold-n 240 \
   --train-n 100 \

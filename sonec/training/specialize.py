@@ -1505,6 +1505,24 @@ def run_train_step(
             "backend": info.name,
             "live_fuel": live_fuel,
             "live_rl": live_rl,
+            "training_data": {
+                "fuel": "reused_external_corpus"
+                if corpus_dir
+                else (
+                    "live_model_rollouts_on_synthetic_trainbench"
+                    if live_fuel
+                    else "mock_oracle_rollouts_on_synthetic_trainbench"
+                ),
+                "rl": (
+                    "live_model_rejection_rollouts_on_synthetic_trainbench"
+                    if live_rl
+                    else "mock_oracle_rejection_rollouts_on_synthetic_trainbench"
+                ),
+                "repository_snapshots_used": False if corpus_dir is None else None,
+                "external_corpus_provenance": "unknown" if corpus_dir else None,
+                "gold_examples_included": gold_n > 0 and corpus_dir is None,
+                "reused_corpus": str(corpus_dir.resolve()) if corpus_dir else None,
+            },
             "weights_ready": status.ready,
             "phases": [r.__dict__ for r in reports],
         },
