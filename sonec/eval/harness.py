@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import shlex
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -14,8 +15,17 @@ from pydantic import BaseModel, Field
 
 from sonec.core.errors import EvalError
 from sonec.core.types import AgentRunResult, Message, Role, ToolCall, utc_now
+from sonec.core.workspace import Workspace
 from sonec.eval.sealed import is_harness_path
 from sonec.llm.provider import MockProvider
+
+
+def _is_relative_to(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
 
 
 class EvalCheck(BaseModel):
@@ -79,7 +89,16 @@ class EvalHarness:
         enable_default_commands: bool = True,
     ) -> None:
         self.workspace = workspace.resolve()
+        if self.workspace.parent == self.workspace:
+            raise EvalError("Refusing to use a filesystem root as a resettable eval workspace")
+        protected_roots = {Path.cwd().resolve(), Path.home().resolve()}
+        if any(_is_relative_to(path, self.workspace) for path in protected_roots):
+            raise EvalError(
+                "Eval workspace cannot contain the current directory or user home; "
+                "choose a dedicated disposable directory"
+            )
         self.workspace.mkdir(parents=True, exist_ok=True)
+        self._workspace = Workspace(self.workspace)
         if run_command is not None:
             self.run_command = run_command
         elif enable_default_commands:
@@ -177,11 +196,11 @@ class EvalHarness:
         if check.kind == "file_exists":
             if not check.path:
                 return False
-            return (self.workspace / check.path).exists()
+            return self._workspace.resolve(check.path).exists()
         if check.kind == "file_not_exists":
             if not check.path:
                 return False
-            return not (self.workspace / check.path).exists()
+            return not self._workspace.resolve(check.path).exists()
         if check.kind == "only_files":
             # check.contains = comma-separated allowed relative paths (posix).
             if check.contains is None:
@@ -192,21 +211,21 @@ class EvalHarness:
         if check.kind == "file_contains":
             if not check.path or check.contains is None:
                 return False
-            path = self.workspace / check.path
+            path = self._workspace.resolve(check.path)
             if not path.exists():
                 return False
             return check.contains in path.read_text(encoding="utf-8", errors="replace")
         if check.kind == "file_not_contains":
             if not check.path or check.contains is None:
                 return False
-            path = self.workspace / check.path
+            path = self._workspace.resolve(check.path)
             if not path.exists():
                 return False
             return check.contains not in path.read_text(encoding="utf-8", errors="replace")
         if check.kind == "python_parses":
             if not check.path:
                 return False
-            path = self.workspace / check.path
+            path = self._workspace.resolve(check.path)
             if not path.exists():
                 return False
             try:
@@ -218,16 +237,16 @@ class EvalHarness:
             # Execute a Python file; require exit 0 by default.
             if not check.path:
                 return False
-            path = self.workspace / check.path
+            path = self._workspace.resolve(check.path)
             if not path.exists():
                 return False
             if self.run_command is None:
                 return False
             # Prefer pytest when path looks like a test module.
             cmd = (
-                f"python -m pytest -q {check.path}"
+                f"python -m pytest -q {shlex.quote(check.path)}"
                 if "test" in Path(check.path).name
-                else f"python {check.path}"
+                else f"python {shlex.quote(check.path)}"
             )
             result = await self.run_command(cmd)
             require_zero = True if check.command_exit_zero is None else check.command_exit_zero
@@ -248,7 +267,7 @@ class EvalHarness:
     def apply_seeds(self, task: EvalTask) -> None:
         """Materialize held-out seed files before the agent runs."""
         for rel, content in task.seed_files.items():
-            path = self.workspace / rel
+            path = self._workspace.resolve(rel)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
 

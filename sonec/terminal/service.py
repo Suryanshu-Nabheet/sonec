@@ -1,4 +1,9 @@
-"""Terminal execution with workspace cwd and basic safety."""
+"""Terminal execution with workspace cwd and best-effort command checks.
+
+This is not an OS sandbox: commands retain the permissions and network access of
+the sonec process. Run sonec only against prompts and models you trust when the
+host has sensitive files or credentials.
+"""
 
 from __future__ import annotations
 
@@ -48,7 +53,9 @@ class TerminalService:
                 ToolSpec(
                     name="terminal_run",
                     description=(
-                        "Run a shell command inside the workspace. "
+                        "Run a shell command with the workspace as cwd. This is not an OS "
+                        "sandbox; commands can access resources available to the sonec "
+                        "process. Network command checks are best-effort. "
                         "Prefer non-interactive commands. Output is truncated."
                     ),
                     parameters={

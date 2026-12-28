@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from sonec.app import build_runtime
 from sonec.core.config import load_settings
+from sonec.core.errors import EvalError, SecurityError
 from sonec.core.types import AgentRunResult, Message, Role
 from sonec.eval.harness import (
     EvalCheck,
@@ -42,6 +43,38 @@ async def test_eval_harness_grades_files(tmp_path: Path) -> None:
     assert graded.passed
     assert agent.success is True
     assert agent.evidence_success is True
+
+
+def test_eval_seed_cannot_escape_workspace(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside.txt"
+    harness = EvalHarness(workspace=workspace)
+    task = EvalTask(
+        id="escape-seed",
+        name="escape seed",
+        prompt="unused",
+        seed_files={"../outside.txt": "overwritten"},
+    )
+    with pytest.raises(SecurityError):
+        harness.apply_seeds(task)
+    assert not outside.exists()
+
+
+@pytest.mark.asyncio
+async def test_eval_check_cannot_read_outside_workspace(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside.txt"
+    outside.write_text("private", encoding="utf-8")
+    harness = EvalHarness(workspace=workspace)
+    with pytest.raises(SecurityError):
+        await harness._check(
+            EvalCheck(kind="file_contains", path="../outside.txt", contains="private")
+        )
+
+
+def test_eval_harness_rejects_destructive_workspace_ancestors() -> None:
+    with pytest.raises(EvalError, match="cannot contain the current directory"):
+        EvalHarness(workspace=Path.cwd().parent)
 
 
 @pytest.mark.asyncio

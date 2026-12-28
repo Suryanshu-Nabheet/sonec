@@ -346,10 +346,6 @@ def bench_cmd(
         from sonec.eval.harness import mock_provider_for_task
 
         ws = workspace.expanduser().resolve()
-        if ws.exists():
-            import shutil
-
-            shutil.rmtree(ws)
         ws.mkdir(parents=True, exist_ok=True)
         overrides = {
             "workspace": ws,

@@ -11,6 +11,7 @@ Bind to 127.0.0.1 by default. Optional shared secret via SONEC_SERVE_TOKEN.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
 import threading
@@ -26,6 +27,34 @@ from sonec.harness.versioning import HARNESS_VERSION
 from sonec.models import DEFAULT_MODEL, DEFAULT_PROVIDER
 
 MAX_BODY_BYTES = 1_000_000
+
+
+def _request_workspace(requested: object, configured: Path) -> Path:
+    """Resolve a request workspace beneath the directory selected at startup."""
+    root = configured.expanduser().resolve()
+    candidate = Path(str(requested or root)).expanduser()
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    candidate = candidate.resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("workspace must be inside the configured server workspace") from exc
+    return candidate
+
+
+def _validate_bind(host: str, token: str | None) -> None:
+    """Require a shared token before binding this agent gateway off loopback."""
+    if token:
+        return
+    if host.lower() == "localhost":
+        return
+    try:
+        loopback = ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        loopback = False
+    if not loopback:
+        raise ValueError("set SONEC_SERVE_TOKEN before binding the agent gateway off loopback")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -105,7 +134,11 @@ class _Handler(BaseHTTPRequestHandler):
             if not goal:
                 self._json(400, {"error": "goal required"})
                 return
-            workspace = Path(data.get("workspace") or self.workspace).expanduser().resolve()
+            try:
+                workspace = _request_workspace(data.get("workspace"), self.workspace)
+            except ValueError as exc:
+                self._json(403, {"error": str(exc)})
+                return
             try:
                 result = asyncio.run(self._run_agent(goal, workspace))
             except Exception as exc:  # noqa: BLE001
@@ -187,9 +220,11 @@ def serve(
     provider: str = DEFAULT_PROVIDER,
     model: str = DEFAULT_MODEL,
 ) -> ThreadingHTTPServer:
+    token = os.environ.get("SONEC_SERVE_TOKEN") or None
+    _validate_bind(host, token)
     _Handler.workspace = (workspace or Path.cwd()).expanduser().resolve()
     _Handler.settings_overrides = {"provider": provider, "model": model}
-    _Handler.serve_token = os.environ.get("SONEC_SERVE_TOKEN") or None
+    _Handler.serve_token = token
     server = ThreadingHTTPServer((host, port), _Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -204,9 +239,11 @@ def serve_blocking(
     provider: str = DEFAULT_PROVIDER,
     model: str = DEFAULT_MODEL,
 ) -> None:
+    token = os.environ.get("SONEC_SERVE_TOKEN") or None
+    _validate_bind(host, token)
     _Handler.workspace = (workspace or Path.cwd()).expanduser().resolve()
     _Handler.settings_overrides = {"provider": provider, "model": model}
-    _Handler.serve_token = os.environ.get("SONEC_SERVE_TOKEN") or None
+    _Handler.serve_token = token
     server = ThreadingHTTPServer((host, port), _Handler)
     print(
         json.dumps(

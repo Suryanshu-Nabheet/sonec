@@ -13,6 +13,7 @@ from sonec.core.workspace import Workspace
 from sonec.eval.capabilitybench import build_capabilitybench_tasks
 from sonec.eval.harness import EvalCheck, EvalTask, mock_provider_for_task
 from sonec.llm.provider import MockProvider
+from sonec.serve import _request_workspace, _validate_bind
 from sonec.terminal.service import TerminalService
 from sonec.tools.registry import ToolRegistry
 
@@ -115,3 +116,21 @@ def test_settings_max_iterations_aligned() -> None:
     assert Settings().max_iterations == 48
     settings = load_settings(provider="mock")
     assert settings.max_iterations == 48
+
+
+def test_http_gateway_workspace_is_confined(tmp_path: Path) -> None:
+    configured = tmp_path / "project"
+    configured.mkdir()
+    nested = configured / "nested"
+    nested.mkdir()
+    assert _request_workspace("nested", configured) == nested
+    with pytest.raises(ValueError, match="inside the configured"):
+        _request_workspace("../outside", configured)
+
+
+def test_http_gateway_requires_token_for_non_loopback() -> None:
+    _validate_bind("127.0.0.1", None)
+    _validate_bind("localhost", None)
+    _validate_bind("0.0.0.0", "secret")
+    with pytest.raises(ValueError, match="SONEC_SERVE_TOKEN"):
+        _validate_bind("0.0.0.0", None)
