@@ -50,31 +50,20 @@ sonec train --step \
   --backend mlx
 ```
 
-After patch SFT, start the trained adapter in one terminal:
+After patch SFT, run the staged live-RL script. It serves the MLX adapter on
+port 8082, collects and grades the repository rollouts, trains passing winners
+with the patch corpus, checks that at least one live winner was used, and then
+runs the repeated matched benchmark:
 
 ```bash
-sonec serve-llm
+./scripts/train_repository_rl_sft.sh
 ```
 
-Then collect graded live repository rollouts and train the winners in a second
-terminal. The configured local model endpoint in `.env` must point at that
-server:
-
-```bash
-sonec train --step \
-  --backend mlx \
-  --corpus artifacts/train/open_source_patch_sft \
-  --task-suite examples/training/repository_tasks_v1.json \
-  --snapshot-root corpora \
-  --gold-n 0 --skip-sft --rft-after-rl \
-  --live-rl --rl-group 4 --rl-limit 1
-```
-
-Passing rejection winners are converted to tool-call SFT and trained in a
-second pass together with the original patch corpus. `TRAIN_REPORT.json` records
-that repository task suite as the RL source. The checked-in suite is a
-single-task bootstrap on the pinned FastAPI snapshot; expand it with more
-independently graded tasks before treating it as a broad coding curriculum.
+Set `RUN_CAPABILITYBENCH=0` to stop after RL SFT, or tune `RL_GROUP`, `RL_LIMIT`,
+and `BENCH_REPEATS` as needed. `TRAIN_REPORT.json` records the repository task
+suite as the RL source. The checked-in suite is a single-task bootstrap on the
+pinned FastAPI snapshot; expand it with more independently graded tasks before
+treating it as a broad coding curriculum.
 
 When a corpus is reused, `TRAIN_REPORT.json` records its train/validation
 SHA-256 values and embedded license manifest, tying the adapter report to the
