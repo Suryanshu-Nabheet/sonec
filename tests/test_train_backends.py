@@ -14,12 +14,25 @@ from sonec.training.backends import (
     write_axolotl_config,
     write_unsloth_dataset,
 )
+from sonec.training.lora import select_lora_target_modules
 
 
 def test_detect_backend_explicit_mlx() -> None:
     info = detect_backend("mlx")
     assert info.name == "mlx"
     assert info.adapter_dir == ADAPTER_DIRS["mlx"]
+
+
+def test_lora_targets_include_available_gated_deltanet_projections() -> None:
+    targets = select_lora_target_modules(
+        [
+            "model.layers.0.self_attn.q_proj",
+            "model.layers.0.linear_attn.in_proj_qkv",
+            "model.layers.0.linear_attn.in_proj_z",
+            "model.layers.0.linear_attn.out_proj",
+        ]
+    )
+    assert targets == ["q_proj", "in_proj_qkv", "in_proj_z", "out_proj"]
 
 
 def test_detect_backend_explicit_unsloth() -> None:

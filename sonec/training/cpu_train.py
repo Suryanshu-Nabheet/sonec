@@ -12,6 +12,8 @@ import inspect
 import json
 from pathlib import Path
 
+from sonec.training.lora import select_lora_target_modules
+
 
 def _load_rows(path: Path) -> list[dict]:
     rows: list[dict] = []
@@ -63,13 +65,14 @@ def main() -> None:
         low_cpu_mem_usage=True,
     )
     model.gradient_checkpointing_enable()
+    target_modules = select_lora_target_modules(name for name, _ in model.named_modules())
     lora = LoraConfig(
         r=8,
         lora_alpha=16,
         lora_dropout=0.05,
         bias="none",
         task_type="CAUSAL_LM",
-        target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
+        target_modules=target_modules,
     )
     model = get_peft_model(model, lora)
     model.print_trainable_parameters()
@@ -163,6 +166,7 @@ def main() -> None:
         "rows": len(rows),
         "validation_rows": len(valid_rows or []),
         "validation_metrics": validation_metrics,
+        "target_modules": target_modules,
         "note": (
             "CPU LoRA adapter produced without GPU. "
             "Promote 2B product claims only after Cap200 on MLX/Unsloth weights."

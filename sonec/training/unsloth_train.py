@@ -16,6 +16,8 @@ import inspect
 import json
 from pathlib import Path
 
+from sonec.training.lora import select_lora_target_modules
+
 
 def _load_rows(path: Path) -> list[dict]:
     rows: list[dict] = []
@@ -69,18 +71,12 @@ def main() -> None:
         load_in_4bit=True,
         dtype=None,
     )
+    target_modules = select_lora_target_modules(name for name, _ in model.named_modules())
+    print(f"lora_target_modules={target_modules}")
     model = FastLanguageModel.get_peft_model(
         model,
         r=16,
-        target_modules=[
-            "q_proj",
-            "k_proj",
-            "v_proj",
-            "o_proj",
-            "gate_proj",
-            "up_proj",
-            "down_proj",
-        ],
+        target_modules=target_modules,
         lora_alpha=32,
         lora_dropout=0.05,
         bias="none",
@@ -153,6 +149,7 @@ def main() -> None:
                 "train_examples": len(rows),
                 "validation_examples": len(valid_rows or []),
                 "validation_metrics": validation_metrics,
+                "target_modules": target_modules,
             },
             indent=2,
             default=str,
