@@ -61,9 +61,9 @@ runs the repeated matched benchmark:
 
 Set `RUN_CAPABILITYBENCH=0` to stop after RL SFT, or tune `RL_GROUP`, `RL_LIMIT`,
 and `BENCH_REPEATS` as needed. `TRAIN_REPORT.json` records the repository task
-suite as the RL source. The checked-in suite is a single-task bootstrap on the
-pinned FastAPI snapshot; expand it with more independently graded tasks before
-treating it as a broad coding curriculum.
+suite as the RL source. The checked-in suite is a small two-task bootstrap on
+the pinned FastAPI snapshot; expand it with independently graded tasks across
+repositories before treating it as a broad coding curriculum.
 
 When a corpus is reused, `TRAIN_REPORT.json` records its train/validation
 SHA-256 values and embedded license manifest, tying the adapter report to the

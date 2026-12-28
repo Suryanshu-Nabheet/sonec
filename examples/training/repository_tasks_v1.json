@@ -19,6 +19,24 @@
           "path": "python sonec_task_test.py"
         }
       ]
+    },
+    {
+      "id": "fastapi-operation-id-deterministic-method",
+      "name": "Make generated operation IDs deterministic",
+      "prompt": "In fastapi/utils.py, make generate_unique_id deterministic when route.methods contains more than one HTTP method. Select the lexicographically smallest method, lowercase it, and preserve the current operation-ID formatting. Run sonec_task_test_operation_id.py before finishing.",
+      "difficulty": "medium",
+      "tags": ["repository", "patch", "testing", "python", "determinism"],
+      "timeout_s": 120,
+      "seed_snapshot": "fastapi",
+      "seed_files": {
+        "sonec_task_test_operation_id.py": "import ast\nimport re\nimport unittest\nfrom pathlib import Path\n\nsource = Path('fastapi/utils.py').read_text(encoding='utf-8')\ntree = ast.parse(source)\nfunction = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'generate_unique_id')\nnamespace = {'re': re}\nmodule = ast.Module(body=[function], type_ignores=[])\nexec(compile(ast.fix_missing_locations(module), 'fastapi/utils.py', 'exec'), namespace)\ngenerate_unique_id = namespace['generate_unique_id']\n\nclass ReverseMethods(set):\n    def __iter__(self):\n        return iter(('POST', 'GET'))\n\nclass Route:\n    name = 'read'\n    path_format = '/items/{item_id}'\n    methods = ReverseMethods(('POST', 'GET'))\n\nclass OperationIdTests(unittest.TestCase):\n    def test_selects_lexicographically_first_method(self):\n        self.assertEqual(generate_unique_id(Route()), 'read_items__item_id__get')\n\nif __name__ == '__main__':\n    unittest.main()\n"
+      },
+      "checks": [
+        {
+          "kind": "command",
+          "path": "python sonec_task_test_operation_id.py"
+        }
+      ]
     }
   ]
 }

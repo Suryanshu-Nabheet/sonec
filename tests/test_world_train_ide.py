@@ -85,6 +85,40 @@ def test_real_repository_training_task_has_working_deterministic_grader(
     assert after.returncode == 0, after.stdout.decode() + after.stderr.decode()
 
 
+def test_operation_id_training_task_grader_detects_nondeterminism(tmp_path: Path) -> None:
+    task = EvalHarness.load_tasks(Path("examples/training/repository_tasks_v1.json"))[1]
+    assert task.seed_snapshot == "fastapi"
+    test_path = tmp_path / "sonec_task_test_operation_id.py"
+    test_path.write_text(task.seed_files[test_path.name], encoding="utf-8")
+    package = tmp_path / "fastapi"
+    package.mkdir()
+    source_path = package / "utils.py"
+    source_path.write_text(
+        "import re\n"
+        "def generate_unique_id(route: 'APIRoute') -> str:\n"
+        "    operation_id = f'{route.name}{route.path_format}'\n"
+        "    operation_id = re.sub(r'\\W', '_', operation_id)\n"
+        "    assert route.methods\n"
+        "    operation_id = f'{operation_id}_{list(route.methods)[0].lower()}'\n"
+        "    return operation_id\n",
+        encoding="utf-8",
+    )
+    before = subprocess.run(
+        [sys.executable, test_path.name], cwd=tmp_path, capture_output=True, check=False
+    )
+    assert before.returncode != 0
+    source_path.write_text(
+        source_path.read_text(encoding="utf-8").replace(
+            "list(route.methods)[0]", "sorted(route.methods)[0]", 1
+        ),
+        encoding="utf-8",
+    )
+    after = subprocess.run(
+        [sys.executable, test_path.name], cwd=tmp_path, capture_output=True, check=False
+    )
+    assert after.returncode == 0, after.stdout.decode() + after.stderr.decode()
+
+
 def test_corpora_sync_pins_commit_and_checks_license(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
