@@ -10,6 +10,20 @@ HISTORY_DEPTH="${HISTORY_DEPTH:-500}"
 SFT_ITERS="${SFT_ITERS:-500}"
 RUN_CAPABILITYBENCH="${RUN_CAPABILITYBENCH:-1}"
 BENCH_REPEATS="${BENCH_REPEATS:-3}"
+ADAPTER="artifacts/train/checkpoints/sonec-sft-mlx"
+BACKUP="artifacts/train/previous_sonec_sft_mlx"
+BASELINE_DIR="artifacts/benchmarks/pre_patch_sft"
+PROMOTION_PENDING=0
+
+restore_adapter() {
+  if [[ "$PROMOTION_PENDING" == "1" ]]; then
+    rm -rf "$ADAPTER"
+    if [[ -d "$BACKUP" ]]; then
+      mv "$BACKUP" "$ADAPTER"
+    fi
+  fi
+}
+trap restore_adapter EXIT
 
 if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
   echo "This script targets Apple Silicon with MLX. Use a supported local CUDA setup on Linux." >&2
@@ -22,6 +36,23 @@ fi
 if ! "$PYTHON_BIN" -c 'import mlx_lm' >/dev/null 2>&1; then
   echo "MLX training is unavailable. Install the project MLX training extra, then retry." >&2
   exit 2
+fi
+
+if [[ "$RUN_CAPABILITYBENCH" == "1" ]]; then
+  if [[ ! "$BENCH_REPEATS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "BENCH_REPEATS must be a positive integer (got: $BENCH_REPEATS)" >&2
+    exit 2
+  fi
+  READY_ADAPTER="$($PYTHON_BIN -c 'from pathlib import Path; from sonec.training.weights import weight_status; print("yes" if weight_status(Path("artifacts/train/checkpoints/sonec-sft-mlx")).ready else "no")')"
+  if [[ "$READY_ADAPTER" == "yes" ]]; then
+    echo "=== Matched pre-training adapter baseline ==="
+    rm -rf "$BASELINE_DIR"
+    REPEATS="$BENCH_REPEATS" SKIP_SFT=1 SKIP_BOARD=1 COMPARE_OUT="$BASELINE_DIR" \
+      ./scripts/capabilitybench_e2e.sh
+    rm -rf "$BACKUP"
+    cp -a "$ADAPTER" "$BACKUP"
+    PROMOTION_PENDING=1
+  fi
 fi
 
 echo "=== Sync pinned, license-checked repositories ==="
@@ -78,6 +109,9 @@ done
   --out artifacts/train/open_source_patch_sft
 
 echo "=== Train patch SFT only ==="
+if [[ "$RUN_CAPABILITYBENCH" == "1" ]]; then
+  PROMOTION_PENDING=1
+fi
 "$SONEC_BIN" train --step \
   --backend mlx \
   --sft-iters "$SFT_ITERS" \
@@ -87,6 +121,24 @@ echo "=== Train patch SFT only ==="
 if [[ "$RUN_CAPABILITYBENCH" == "1" ]]; then
   echo "=== Matched base-versus-adapter CapabilityBench (200 tasks, $BENCH_REPEATS repeats) ==="
   REPEATS="$BENCH_REPEATS" SKIP_SFT=1 SKIP_BOARD=1 ./scripts/capabilitybench_e2e.sh
+  echo "=== Evaluate adapter promotion gate ==="
+  "$PYTHON_BIN" - "$BASELINE_DIR/COMPARE_REPORT.json" <<'PY'
+import sys
+from pathlib import Path
+from sonec.training.promotion import decide_promotion, write_promotion_report
+
+baseline = Path(sys.argv[1])
+baseline = baseline if baseline.is_file() else None
+result = decide_promotion(Path("docs/results/COMPARE_REPORT.json"), baseline)
+write_promotion_report(result, Path("artifacts/train/PROMOTION_REPORT.json"))
+print(result)
+if not result["promote"]:
+    raise SystemExit(3)
+PY
+  if [[ "$PROMOTION_PENDING" == "1" ]]; then
+    rm -rf "$BACKUP"
+    PROMOTION_PENDING=0
+  fi
 elif [[ "$RUN_CAPABILITYBENCH" != "0" ]]; then
   echo "RUN_CAPABILITYBENCH must be 0 or 1 (got: $RUN_CAPABILITYBENCH)" >&2
   exit 2
@@ -94,4 +146,4 @@ else
   echo "Benchmark skipped by RUN_CAPABILITYBENCH=0."
 fi
 
-echo "Training pipeline finished. Review docs/results/COMPARE_REPORT.md before judging model quality."
+echo "Training pipeline finished. Review docs/results/COMPARE_REPORT.md and artifacts/train/PROMOTION_REPORT.json before judging model quality."

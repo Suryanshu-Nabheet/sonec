@@ -15,7 +15,8 @@ cd "$ROOT"
 # shellcheck disable=SC1091
 source .venv/bin/activate
 
-mkdir -p artifacts/logs docs/results/leaderboard_cap docs/results
+COMPARE_OUT="${COMPARE_OUT:-docs/results}"
+mkdir -p artifacts/logs docs/results/leaderboard_cap "$COMPARE_OUT"
 LOG="artifacts/logs/cap200_$(date +%Y%m%d_%H%M%S).log"
 exec > >(tee -a "$LOG") 2>&1
 
@@ -109,7 +110,7 @@ curl -sf http://127.0.0.1:8081/v1/models >/dev/null || { echo "base serve failed
 echo "=== MLX compare on CapabilityBench (200×2 arms×$REPEATS; expect hours) ==="
 PYTHONUNBUFFERED=1 sonec compare \
   --suite examples/benchmarks/capabilitybench_v1.json \
-  --out docs/results \
+  --out "$COMPARE_OUT" \
   --lora-url http://127.0.0.1:8080/v1 \
   --base-url http://127.0.0.1:8081/v1 \
   --repeats "$REPEATS"
@@ -155,6 +156,6 @@ PY
 fi
 
 echo "=== done $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
-echo "compare: docs/results/COMPARE_REPORT.md"
+echo "compare: $COMPARE_OUT/COMPARE_REPORT.md"
 echo "log: $LOG"
-cat docs/results/COMPARE_REPORT.md
+cat "$COMPARE_OUT/COMPARE_REPORT.md"

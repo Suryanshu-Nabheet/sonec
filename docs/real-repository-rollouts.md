@@ -89,7 +89,13 @@ times per arm, so expect that evaluation to take a long time. Set
 `BENCH_REPEATS=1` for a quicker check, or `RUN_CAPABILITYBENCH=0` to stop after
 SFT during iteration. This is a patch-edit specialization run; benchmark
 results determine whether it improved Sonec. It does not guarantee a top
-competition score.
+competition score. If a ready adapter already exists, the script first records
+its matched benchmark and keeps a backup while training. After the candidate
+benchmark, it writes `artifacts/train/PROMOTION_REPORT.json`; the adapter is
+kept only when its pass rate strictly improves over the old adapter (or, on a
+first run, over the base arm). A benchmark protocol mismatch or regression
+restores the previous adapter. Set `RUN_CAPABILITYBENCH=0` only when you want
+to skip this quality gate during iteration.
 
 At `HISTORY_DEPTH=500`, the current pinned source run yielded 1,386 patch
 examples (1,238 train / 148 validation):
