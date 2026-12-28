@@ -8,6 +8,7 @@ SONEC_BIN="${SONEC_BIN:-$ROOT/.venv/bin/sonec}"
 PYTHON_BIN="${PYTHON_BIN:-$ROOT/.venv/bin/python}"
 HISTORY_DEPTH="${HISTORY_DEPTH:-500}"
 SFT_ITERS="${SFT_ITERS:-500}"
+RUN_CAPABILITYBENCH="${RUN_CAPABILITYBENCH:-1}"
 
 if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
   echo "This script targets Apple Silicon with MLX. Use a supported local CUDA setup on Linux." >&2
@@ -70,4 +71,14 @@ echo "=== Train patch SFT only ==="
   --corpus artifacts/train/open_source_patch_sft \
   --gold-n 0 --skip-rl
 
-echo "Training finished. Run the matched held-out benchmark before judging model quality."
+if [[ "$RUN_CAPABILITYBENCH" == "1" ]]; then
+  echo "=== Matched base-versus-adapter CapabilityBench (200 tasks) ==="
+  SKIP_SFT=1 SKIP_BOARD=1 ./scripts/capabilitybench_e2e.sh
+elif [[ "$RUN_CAPABILITYBENCH" != "0" ]]; then
+  echo "RUN_CAPABILITYBENCH must be 0 or 1 (got: $RUN_CAPABILITYBENCH)" >&2
+  exit 2
+else
+  echo "Benchmark skipped by RUN_CAPABILITYBENCH=0."
+fi
+
+echo "Training pipeline finished. Review docs/results/COMPARE_REPORT.md before judging model quality."

@@ -65,8 +65,11 @@ python3 -m venv .venv
 
 `HISTORY_DEPTH` and `SFT_ITERS` can be set before running the script. It
 verifies both license checks, fetches bounded history from the pinned commits,
-builds the 90/10 SFT corpus, and runs MLX SFT without starting RL. This is a
-patch-edit specialization run; benchmark it before deciding whether it improved
+builds the 90/10 SFT corpus, and runs MLX SFT without starting RL. By default,
+it then runs the 200-task matched MLX base-versus-adapter CapabilityBench and
+writes `docs/results/COMPARE_REPORT.md`; expect that evaluation to take a long
+time. Set `RUN_CAPABILITYBENCH=0` to stop after SFT during iteration. This is a
+patch-edit specialization run; benchmark results determine whether it improved
 Sonec. It does not guarantee a top competition score.
 
 Each task can set `seed_snapshot` to a path relative to `--snapshot-root`:
